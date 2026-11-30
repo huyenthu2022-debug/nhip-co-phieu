@@ -561,7 +561,12 @@ def telegram(data, prev):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--demo", action="store_true")
+    ap.add_argument("--test-alert", action="store_true", help="chỉ gửi một tin thử tới các kênh báo lệnh rồi thoát")
     a = ap.parse_args()
+    if a.test_alert:
+        ok = _send("✅ Nhịp Vàng: tin thử. Bot đã kết nối, bạn sẽ nhận báo lệnh Hệ 2 XAUUSD tại đây.")
+        print("Đã gửi tin thử" if ok else "Chưa gửi được: kiểm tra lại secret")
+        sys.exit(0 if ok else 1)
     h1, m15, meta = demo() if a.demo else fetch_real()
     data = build(h1, m15, meta)
     prev = None
