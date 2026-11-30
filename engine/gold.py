@@ -543,6 +543,18 @@ def telegram(data, prev):
         msgs.append((bf["id"], f"{icon} [Hệ 2 · Phá đỉnh/đáy H1] XAUUSD {bf['side']} {bf['entry']} (vào ngay)\nDừng lỗ: {bf['sl']}\n"
                      f"Tới {bf['be']} (1:1): dời SL về giá vào\nTới {bf['trail']} (1:{TRAIL_START:g}): kéo SL cách {TRAIL_GAP:g}R\n"
                      f"Chốt tối đa (1:{TP_R:g}): {bf['tp']}\nKhông phải khuyến nghị đầu tư."))
+    bo_open = b.get("open")
+    if bo_open:  # lệnh Hệ 2 đang chạy: báo khi tới vùng an toàn (dời SL hoà vốn) và mỗi lần SL được kéo lên khoá thêm lãi
+        oid, d = bo_open["id"], 1 if bo_open["side"] == "MUA" else -1
+        risk = abs(bo_open["entry"] - bo_open["sl"]) or 1
+        locked = d * (bo_open["sl_now"] - bo_open["entry"]) / risk
+        if bo_open.get("be_hit") and f"{oid}-be" not in sent:
+            msgs.append((f"{oid}-be", f"🛡️ [Hệ 2] XAUUSD {bo_open['side']} {bo_open['entry']} đã chạy 1:1 (tới {bo_open['be']}).\n"
+                         f"➡️ DỜI SL VỀ GIÁ VÀO {bo_open['entry']}: nếu giá quay đầu, lệnh thoát hoà vốn thay vì lỗ."))
+        step = int(math.floor(locked + 1e-9))
+        if bo_open.get("trailing") and step >= 1 and f"{oid}-lock{step}" not in sent:
+            msgs.append((f"{oid}-lock{step}", f"💰 [Hệ 2] XAUUSD {bo_open['side']} {bo_open['entry']}: KÉO SL LÊN {bo_open['sl_now']}\n"
+                         f"SL mới đã khoá lãi khoảng +{locked:.1f}R ({abs(bo_open['sl_now'] - bo_open['entry']):.1f} giá). Chốt tối đa {bo_open['tp']}."))
     for t in b.get("trades", [])[:3]:
         key = f"x-bo-{t['side']}-{t['t_in']}"
         pb = ((prev or {}).get("bo") or {}).get("open")
@@ -552,10 +564,12 @@ def telegram(data, prev):
         key = f"x-{t['side']}-{t['t_in']}"
         if key not in sent and (prev or {}).get("open") and prev["open"]["t_in"] == t["t_in"]:
             msgs.append((key, f"⚪ Đóng lệnh {t['side']} XAUUSD vào {t['entry']}: {t['reason']} tại {t['exit']} ({t['r']:+}R)"))
+    order = list(data.get("tg_sent", []))  # giữ thứ tự gửi để chỉ bỏ các tin cũ nhất
     for key, text in msgs:
         if _send(text):
             sent.add(key)
-    data["tg_sent"] = sorted(sent)[-50:]
+            order.append(key)
+    data["tg_sent"] = order[-200:]
 
 
 def main():
