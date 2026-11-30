@@ -488,9 +488,44 @@ def build(h1_raw, m15_raw, meta):
 
 # ---------- Telegram (tuỳ chọn) ----------
 
-def telegram(data, prev):
+def _send(text):
+    """Gửi một tin tới mọi kênh đã cấu hình (biến môi trường / GitHub secrets). Trả True nếu ít nhất một kênh nhận.
+    NTFY_TOPIC: app ntfy (Android/iPhone), đăng ký đúng tên chủ đề này. DISCORD_WEBHOOK_URL: kênh Discord.
+    TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID: bot Telegram."""
+    ok = False
+    topic = os.environ.get("NTFY_TOPIC", "").strip()
+    if topic:
+        try:
+            req = urllib.request.Request(f"https://ntfy.sh/{urllib.parse.quote(topic)}", data=text.encode(), method="POST",
+                                         headers={"Title": "Nhip Vang XAUUSD",
+                                                  "Priority": "high", "Tags": "moneybag"})
+            urllib.request.urlopen(req, timeout=20)
+            ok = True
+        except Exception as e:
+            print(f"ntfy lỗi: {e}", file=sys.stderr)
+    hook = os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
+    if hook:
+        try:
+            req = urllib.request.Request(hook, data=json.dumps({"content": text}).encode(), method="POST",
+                                         headers={"Content-Type": "application/json", **HEADERS})
+            urllib.request.urlopen(req, timeout=20)
+            ok = True
+        except Exception as e:
+            print(f"Discord lỗi: {e}", file=sys.stderr)
     tok, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
-    if not (tok and chat) or data["demo"]:
+    if tok and chat:
+        try:
+            body = urllib.parse.urlencode({"chat_id": chat, "text": text}).encode()
+            urllib.request.urlopen(f"https://api.telegram.org/bot{tok}/sendMessage", data=body, timeout=20)
+            ok = True
+        except Exception as e:
+            print(f"Telegram lỗi: {e}", file=sys.stderr)
+    return ok
+
+
+def telegram(data, prev):
+    """Báo lệnh qua ntfy / Discord / Telegram (kênh nào có secret thì gửi kênh đó)."""
+    if data["demo"] or not any(os.environ.get(k) for k in ("NTFY_TOPIC", "DISCORD_WEBHOOK_URL", "TELEGRAM_BOT_TOKEN")):
         return
     sent = set(data.get("tg_sent", []))
     msgs = []
@@ -518,12 +553,8 @@ def telegram(data, prev):
         if key not in sent and (prev or {}).get("open") and prev["open"]["t_in"] == t["t_in"]:
             msgs.append((key, f"⚪ Đóng lệnh {t['side']} XAUUSD vào {t['entry']}: {t['reason']} tại {t['exit']} ({t['r']:+}R)"))
     for key, text in msgs:
-        try:
-            body = urllib.parse.urlencode({"chat_id": chat, "text": text}).encode()
-            urllib.request.urlopen(f"https://api.telegram.org/bot{tok}/sendMessage", data=body, timeout=20)
+        if _send(text):
             sent.add(key)
-        except Exception as e:
-            print(f"Telegram lỗi: {e}", file=sys.stderr)
     data["tg_sent"] = sorted(sent)[-50:]
 
 
