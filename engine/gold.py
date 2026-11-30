@@ -494,8 +494,9 @@ def telegram(data, prev):
         return
     sent = set(data.get("tg_sent", []))
     msgs = []
+    he1 = os.environ.get("TELEGRAM_HE1", "0") == "1"  # mặc định chỉ báo Hệ 2; đặt biến TELEGRAM_HE1=1 để báo cả Hệ 1
     f = data["fresh"]
-    if f and f["id"] not in sent:
+    if he1 and f and f["id"] not in sent:
         icon = "🟢" if f["side"] == "MUA" else "🔴"
         msgs.append((f["id"], f"{icon} XAUUSD {f['side']} {f['entry']} (vào ngay) · {f.get('kind')} tại {f.get('liq')}\n"
                      f"Dừng lỗ: {f['sl']}\nTới {f['be']} (1:1): dời SL về giá vào\nTới {f.get('trail')} (1:{TRAIL_START:g}): kéo SL cách {TRAIL_GAP:g}R\n"
@@ -512,7 +513,7 @@ def telegram(data, prev):
         pb = ((prev or {}).get("bo") or {}).get("open")
         if key not in sent and pb and pb["t_in"] == t["t_in"]:
             msgs.append((key, f"⚪ [Hệ 2] Đóng lệnh {t['side']} XAUUSD vào {t['entry']}: {t['reason']} tại {t['exit']} ({t['r']:+}R)"))
-    for t in data["trades"][:3]:
+    for t in (data["trades"][:3] if he1 else []):
         key = f"x-{t['side']}-{t['t_in']}"
         if key not in sent and (prev or {}).get("open") and prev["open"]["t_in"] == t["t_in"]:
             msgs.append((key, f"⚪ Đóng lệnh {t['side']} XAUUSD vào {t['entry']}: {t['reason']} tại {t['exit']} ({t['r']:+}R)"))
