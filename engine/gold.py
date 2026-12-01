@@ -319,16 +319,26 @@ def backtest(m15, side, lvl, kind, risk, start=200):
 
 # ---------- Hệ 2: phá đỉnh/đáy 20 nến H1 theo xu hướng H4 ----------
 # Nến H1 đóng cửa trên đỉnh cao nhất 20 nến H1 trước đó khi H4 tăng: MUA ngay giá đóng cửa (BÁN ngược lại).
-# Dừng lỗ 2 ATR H1; tới 1R dời SL về giá vào; từ 3R kéo SL cách mức lãi cao nhất 1,5R; chốt hết ở 8R.
-# Đứng thứ nhất trong lần so 12 phương pháp (2 năm PAXG: 167 lệnh, +0,69R sau phí, hệ số 2,54; 2 năm GC=F: +78R).
-BO_LOOK, BO_ATR = 20, 2.0
+# Dừng lỗ 1,5 ATR H1; tới 1R dời SL về giá vào; từ 3R kéo SL cách mức lãi cao nhất 1,5R; chốt hết ở 12R.
+# Từ 01/12/2026 (trước đó 2 ATR, chốt 8R). Backtest 2 năm M15 sau phí: 206 lệnh, +119R, hệ số 2,33, sụt tối đa 10,3R,
+# dừng lỗ trung vị ~19 giá (cách cũ: 161 lệnh, +112R, hệ số 2,59, sụt 7,1R, dừng lỗ ~25 giá).
+BO_LOOK, BO_ATR, BO_TP_R = 20, 1.5, 12.0
+# Lệnh đã mở theo cách cũ trước khi đổi thì vẫn quản lý theo cách cũ cho tới khi đóng.
+BO_V2_FROM = pd.Timestamp("2026-12-01 03:00", tz="UTC")
+BO_OLD_ATR, BO_OLD_TP_R, BO_OLD_FROM = 2.0, 8.0, pd.Timestamp("2026-12-01 00:00", tz="UTC")
+
+
+def bo_params(t):
+    """(số ATR, chốt tối đa R) cho lệnh vào lúc t."""
+    return (BO_OLD_ATR, BO_OLD_TP_R) if BO_OLD_FROM <= t < BO_V2_FROM else (BO_ATR, BO_TP_R)
 
 
 def bo_setups(h1, h4tr_h1):
     dhi = h1["high"].rolling(BO_LOOK).max().shift(1)
     dlo = h1["low"].rolling(BO_LOOK).min().shift(1)
     side = np.where((h1["close"] > dhi) & (h4tr_h1 == "Tăng"), 1, np.where((h1["close"] < dlo) & (h4tr_h1 == "Giảm"), -1, 0))
-    return side, (BO_ATR * h1["atr"]).to_numpy(), dhi, dlo
+    k = np.array([bo_params(t)[0] for t in h1.index])
+    return side, (k * h1["atr"]).to_numpy(), dhi, dlo
 
 
 def bo_backtest(h1, side, risk, start=500):
@@ -344,8 +354,8 @@ def bo_backtest(h1, side, risk, start=500):
             if (lo[i] <= pos["sl"]) if d == 1 else (hi[i] >= pos["sl"]):
                 r = d * (pos["sl"] - pos["entry"]) / pos["risk"]
                 res = r, ("Dừng lỗ" if r < 0 else "Hoà vốn" if r == 0 else "Chạm SL đã kéo theo lãi"), pos["sl"]
-            elif fav >= TP_R:
-                res = TP_R, f"Đạt tối đa 1:{TP_R:g}", pos["tp"]
+            elif fav >= pos["tpr"]:
+                res = pos["tpr"], f"Đạt tối đa 1:{pos['tpr']:g}", pos["tp"]
             else:
                 pos["mx"] = max(pos["mx"], fav)
                 if fav >= BE_R and d * (pos["entry"] - pos["sl"]) > 0:
@@ -355,15 +365,15 @@ def bo_backtest(h1, side, risk, start=500):
                     if d * (nsl - pos["sl"]) > 0:
                         pos["sl"] = nsl
             if res:
-                trades.append({**{k: pos[k] for k in ("side", "entry", "be", "trail", "tp", "t_in")}, "sl": pos["sl0"],
+                trades.append({**{k: pos[k] for k in ("side", "entry", "be", "trail", "tp", "tpr", "t_in")}, "sl": pos["sl0"],
                                "t_out": t[i], "exit": float(res[2]), "r": round(float(res[0]), 2) + 0.0, "reason": res[1]})
                 pos = None
             continue
         if side[i] and np.isfinite(risk[i]) and risk[i] > 0:
             d, e, rk = int(side[i]), float(cl[i]), float(risk[i])
             pos = {"d": d, "side": "MUA" if d == 1 else "BÁN", "entry": e, "risk": rk, "sl": e - d * rk, "sl0": e - d * rk,
-                   "be": e + d * BE_R * rk, "trail": e + d * TRAIL_START * rk, "tp": e + d * TP_R * rk,
-                   "t_in": t[i], "mx": 0.0, "t1": False}
+                   "be": e + d * BE_R * rk, "trail": e + d * TRAIL_START * rk, "tp": e + d * bo_params(t[i])[1] * rk,
+                   "tpr": bo_params(t[i])[1], "t_in": t[i], "mx": 0.0, "t1": False}
     return trades, pos
 
 
@@ -391,7 +401,7 @@ def bo_build(h1, h4tr_all, now):
         status = "H4 đi ngang: đứng ngoài."
     return {"name": "Phá đỉnh/đáy 20 nến H1 theo H4", "status": status, "trend": t4, "open": open_pos, "fresh": fresh,
             "stats": stats(trades), "trades": [trade_out(x) for x in trades[-30:]][::-1],
-            "atr_h1": r2(last["atr"]), "risk_now": r2(BO_ATR * last["atr"])}
+            "atr_h1": r2(last["atr"]), "risk_now": r2(BO_ATR * last["atr"]), "atr_k": BO_ATR, "tp_r": BO_TP_R}
 
 
 def stats(trades):
@@ -431,6 +441,8 @@ def trade_out(x):
     if x.get("trail") is not None:
         o["trail"] = r2(x["trail"])
     o.update(side=x["side"], t_in=iso(x["t_in"]))
+    if x.get("tpr") is not None:
+        o["tpr"] = x["tpr"]
     if x.get("t_sig") is not None:
         o["t_sig"] = iso(x["t_sig"])
     if x.get("liq") is not None:
@@ -571,7 +583,7 @@ def telegram(data, prev):
                      f"Dừng lỗ: {bf['sl']} (giá vào {sg}{rk:.1f})\n"
                      f"1:1 dời SL về giá vào: {bf['be']} (giá vào {tg}{rk:.1f})\n"
                      f"1:{TRAIL_START:g} bắt đầu kéo SL: {bf['trail']} (giá vào {tg}{TRAIL_START * rk:.1f})\n"
-                     f"Chốt tối đa 1:{TP_R:g}: {bf['tp']} (giá vào {tg}{TP_R * rk:.1f})\n"
+                     f"Chốt tối đa 1:{bf.get('tpr', BO_TP_R):g}: {bf['tp']} (giá vào {tg}{bf.get('tpr', BO_TP_R) * rk:.1f})\n"
                      f"Giá có thể lệch vài giá so với sàn của bạn: đặt theo khoảng cách trong ngoặc tính từ giá bạn khớp.\n"
                      f"Không phải khuyến nghị đầu tư."))
     bo_open = b.get("open")

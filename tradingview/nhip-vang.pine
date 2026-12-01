@@ -13,7 +13,7 @@
 //   SL sau râu nến quét + 0,1 ATR, tối thiểu 10 giá, bỏ tín hiệu nếu cần hơn 15 giá.
 //   Tới 1:1 dời SL về giá vào; từ 1:3 kéo SL luôn cách mức lãi cao nhất 1,5R; chốt hết ở 1:8.
 // Mặc định chỉ chạy Hệ 2; bật lại Hệ 1 bằng ô "Hệ 1: quét thanh khoản M15" trong cài đặt.
-// Hệ 2 (song song): phá đỉnh/đáy 20 nến H1 theo H4, vào ngay, SL 2 ATR H1, cùng cách dời SL/kéo SL/chốt tối đa.
+// Hệ 2 (song song): phá đỉnh/đáy 20 nến H1 theo H4, vào ngay, SL 1,5 ATR H1, cùng cách dời SL/kéo SL, chốt tối đa 1:12.
 // Tín hiệu tham khảo, không phải lời khuyên đầu tư.
 indicator("Nhịp Vàng · H4 xu hướng · H1 vùng · M15 quét thanh khoản", shorttitle = "Nhịp Vàng", overlay = true, max_labels_count = 500, max_boxes_count = 500, max_lines_count = 500)
 
@@ -328,10 +328,11 @@ alertcondition(opened and pos == 1, "Nhịp Vàng MUA", "XAUUSD MUA ngay sau khi
 alertcondition(opened and pos == -1, "Nhịp Vàng BÁN", "XAUUSD BÁN ngay sau khi quét thanh khoản")
 
 // ---------- Hệ 2: phá đỉnh/đáy 20 nến H1 theo xu hướng H4 (chạy song song, dùng chung cảnh báo) ----------
-// Nến H1 đóng cửa trên đỉnh 20 nến H1 trước đó khi H4 tăng: MUA ngay (BÁN ngược lại). SL 2 ATR H1.
-// Tới 1:1 dời SL về giá vào; từ 1:3 kéo SL cách mức lãi cao nhất 1,5R; chốt hết ở 1:8.
+// Nến H1 đóng cửa trên đỉnh 20 nến H1 trước đó khi H4 tăng: MUA ngay (BÁN ngược lại). SL 1,5 ATR H1.
+// Tới 1:1 dời SL về giá vào; từ 1:3 kéo SL cách mức lãi cao nhất 1,5R; chốt hết ở 1:12.
 useBo   = input.bool(true, "Hệ 2: phá đỉnh/đáy 20 nến H1 theo H4")
-boAtrK  = input.float(2.0, "Hệ 2: dừng lỗ (số ATR H1)", minval = 0.5, step = 0.5)
+boAtrK  = input.float(1.5, "Hệ 2: dừng lỗ (số ATR H1)", minval = 0.5, step = 0.25)
+boTpR   = input.float(12.0, "Hệ 2: chốt tối đa (R)", minval = 2, step = 0.5)
 boBars() =>
     hi20 = ta.highest(high, 20)[1]
     lo20 = ta.lowest(low, 20)[1]
@@ -377,7 +378,7 @@ if useBo and bPos == 0 and newH1 and not na(hHi)
         bSl0  := bSl
         bBe   := bE + bPos * beR * bRisk
         bTr   := bE + bPos * trailAt * bRisk
-        bTp   := bE + bPos * tpR * bRisk
+        bTp   := bE + bPos * boTpR * bRisk
         bMx   := 0.0
         bT1   := false
         bTrailOn := false
@@ -402,9 +403,9 @@ if bPos != 0
     if bPos == 1 ? low <= bSl : high >= bSl
         bExit := bPos * (bSl - bE) / bRisk
         bWhy := bExit < 0 ? "Chạm dừng lỗ" : bExit == 0 ? "Về giá vào (hoà vốn)" : "Chạm SL đã kéo theo lãi"
-    else if bFav >= tpR
-        bExit := tpR
-        bWhy := "Đạt tối đa 1:" + str.tostring(tpR)
+    else if bFav >= boTpR
+        bExit := boTpR
+        bWhy := "Đạt tối đa 1:" + str.tostring(boTpR)
     else
         bMx := math.max(bMx, bFav)
         if bFav >= beR and bPos * (bE - bSl) > 0
@@ -454,7 +455,7 @@ if bPos != 0
     label.set_xy(t2Tr, x2, bTr)
     label.set_text(t2Tr, (bTrailOn ? "ĐÃ ĐẠT 1:3 ✓ đang kéo SL" : "MỐC KÉO SL 1:3  " + f(bTr) + "   +" + f(math.abs(bTr - bE))))
     label.set_xy(t2Mx, x2, bTp)
-    label.set_text(t2Mx, "CHỐT TỐI ĐA (TP) 1:" + str.tostring(tpR) + "  " + f(bTp))
+    label.set_text(t2Mx, "CHỐT TỐI ĐA (TP) 1:" + str.tostring(boTpR) + "  " + f(bTp))
     label.set_xy(t2En, x2, bE)
     label.set_text(t2En, "HỆ 2 " + sideTxt(bPos) + " tại " + f(bE))
     label.set_xy(t2Be, x2, bBe)
@@ -476,7 +477,7 @@ if showTable and barstate.islast
     cell(2, "Dừng lỗ (SL)", bPos == 0 ? "–" : f(bSl) + (bTrailOn ? " (đang kéo)" : bT1 ? " (ở giá vào)" : ""), cDn)
     cell(3, "Hoà vốn khi tới", bPos == 0 ? "–" : f(bBe) + (bT1 ? " ✓" : " (1:1)"), color.white)
     cell(4, "Kéo SL từ", bPos == 0 ? "–" : f(bTr) + (bTrailOn ? " ✓" : " (1:3)"), cUp)
-    cell(5, "Chốt tối đa (TP)", bPos == 0 ? "–" : f(bTp) + " (1:" + str.tostring(tpR) + ")", cUp)
+    cell(5, "Chốt tối đa (TP)", bPos == 0 ? "–" : f(bTp) + " (1:" + str.tostring(boTpR) + ")", cUp)
     cell(6, "Kết quả Hệ 2", str.tostring(bW) + " lãi / " + str.tostring(bB) + " hoà / " + str.tostring(bL) + " lỗ · " + str.tostring(bTot, "#.#") + "R", bTot >= 0 ? color.lime : color.red)
     cell(7, "Khung", timeframe.period == "15" ? "M15 ✓" : "Hãy chuyển sang M15", timeframe.period == "15" ? color.white : color.orange)
     if useQ
