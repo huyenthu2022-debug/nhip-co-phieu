@@ -1,5 +1,5 @@
-# Báo lệnh vàng (Hệ 2) gần như theo thời gian thực: một lượt chạy giữ vòng lặp ~5,5 giờ, tính lại sau mỗi
-# 15 phút (phút 1, 16, 31, 46), rồi tự gọi lượt kế tiếp. Lịch cron chỉ là dự phòng nếu chuỗi bị đứt,
+# Báo lệnh vàng (Hệ 2) gần như theo thời gian thực: một lượt chạy giữ vòng lặp ~5,5 giờ, tính lại sau mỗi 5 phút (phút 1, 6, 11, ...),
+# rồi tự gọi lượt kế tiếp. Lịch cron chỉ là dự phòng nếu chuỗi bị đứt,
 # vì GitHub hay bỏ qua các lượt chạy theo lịch. Trạng thái tin đã gửi lưu ở nhánh "alerts" để không báo trùng.
 name: Báo lệnh vàng
 on:
@@ -46,8 +46,8 @@ jobs:
                   && git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" alerts) || echo "lưu trạng thái lỗi"
               fi
             fi
-            # chờ tới phút 1/16/31/46 kế tiếp
-            now=$(date -u +%s); next=$(( (now/900 + 1)*900 + 60 )); sleep $(( next - now ))
+            # chờ tới mốc 5 phút kế tiếp (phút 1, 6, 11, ...)
+            now=$(date -u +%s); next=$(( (now/300 + 1)*300 + 60 )); sleep $(( next - now ))
           done
       - name: Gọi lượt kế tiếp
         if: always()
