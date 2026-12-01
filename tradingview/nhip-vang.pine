@@ -330,6 +330,7 @@ alertcondition(opened and pos == -1, "Nhịp Vàng BÁN", "XAUUSD BÁN ngay sau 
 // ---------- Hệ 2: phá đỉnh/đáy 20 nến H1 theo xu hướng H4 (chạy song song, dùng chung cảnh báo) ----------
 // Nến H1 đóng cửa trên đỉnh 20 nến H1 trước đó khi H4 tăng: MUA ngay (BÁN ngược lại). SL 1,5 ATR H1.
 // Tới 1:1 dời SL về giá vào; từ 1:3 kéo SL cách mức lãi cao nhất 1,5R; chốt hết ở 1:12.
+// Lọc: EMA20 H1 cùng chiều với EMA50 H1, bỏ tín hiệu tối thứ Sáu từ 19h giờ VN.
 useBo   = input.bool(true, "Hệ 2: phá đỉnh/đáy 20 nến H1 theo H4")
 boAtrK  = input.float(1.5, "Hệ 2: dừng lỗ (số ATR H1)", minval = 0.5, step = 0.25)
 boTpR   = input.float(12.0, "Hệ 2: chốt tối đa (R)", minval = 2, step = 0.5)
@@ -337,8 +338,13 @@ boBars() =>
     hi20 = ta.highest(high, 20)[1]
     lo20 = ta.lowest(low, 20)[1]
     a = ta.atr(14)
-    [close[1], hi20[1], lo20[1], a[1], time[1]]
-[hC, hHi, hLo, hAtr, hT] = request.security(syminfo.tickerid, "60", boBars(), lookahead = barmerge.lookahead_on)
+    e20 = ta.ema(close, 20)
+    e50 = ta.ema(close, 50)
+    [close[1], hi20[1], lo20[1], a[1], time[1], e20[1] - e50[1]]
+[hC, hHi, hLo, hAtr, hT, hEd] = request.security(syminfo.tickerid, "60", boBars(), lookahead = barmerge.lookahead_on)
+// Lọc chất lượng: EMA20 H1 cùng chiều lệnh so với EMA50 H1; bỏ nến H1 mở từ 19h thứ Sáu giờ VN
+boFilt  = input.bool(true, "Hệ 2: lọc EMA20/EMA50 H1 và bỏ tối thứ Sáu")
+boFri   = dayofweek(hT, "Asia/Ho_Chi_Minh") == dayofweek.friday and hour(hT, "Asia/Ho_Chi_Minh") >= 19
 newH1 = hT != hT[1]
 
 var int   bPos  = 0
@@ -369,7 +375,8 @@ var label t2Be = na
 
 bool bOpened = false
 if useBo and bPos == 0 and newH1 and not na(hHi)
-    bDir = hC > hHi and h4 == 1 ? 1 : hC < hLo and h4 == -1 ? -1 : 0
+    bDir0 = hC > hHi and h4 == 1 ? 1 : hC < hLo and h4 == -1 ? -1 : 0
+    bDir = boFilt and (bDir0 * hEd <= 0 or boFri) ? 0 : bDir0
     if bDir != 0
         bPos  := bDir
         bE    := hC

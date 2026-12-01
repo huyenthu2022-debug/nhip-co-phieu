@@ -230,7 +230,10 @@
       const OLD0 = 1796083200, NEW0 = 1796094000, prm = t => (t >= OLD0 && t < NEW0 ? [2, 8] : [1.5, 12]);
       const nh = h1.c.length, a1 = atrA(h1), T4h = closedOn(h4, tr4, 14400, h1.t);
       const hi20 = i => Math.max(...h1.h.slice(i - 20, i)), lo20 = i => Math.min(...h1.l.slice(i - 20, i));
-      const sd = h1.c.map((c, i) => (i < 20 ? 0 : c > hi20(i) && T4h[i] === "Tăng" ? 1 : c < lo20(i) && T4h[i] === "Giảm" ? -1 : 0));
+      // Lọc (từ 01/12/2026): EMA20 H1 cùng chiều so với EMA50 H1; bỏ nến H1 mở từ 19h thứ Sáu giờ VN.
+      const ok = (i, d) => { const t = h1.t[i]; if (t >= OLD0 && t < NEW0) return true; const v = new Date((t + 7 * 3600) * 1000);
+        return d * (a20[i] - a50[i]) > 0 && !(v.getUTCDay() === 5 && v.getUTCHours() >= 19); };
+      const sd = h1.c.map((c, i) => { const d = i < 20 ? 0 : c > hi20(i) && T4h[i] === "Tăng" ? 1 : c < lo20(i) && T4h[i] === "Giảm" ? -1 : 0; return d && ok(i, d) ? d : 0; });
       const tr = []; let p = null;
       for (let i = Math.min(200, nh - 1); i < nh; i++) {
         if (p) {
@@ -255,8 +258,8 @@
       const open = p ? { side: p.side, entry: r2j(p.entry), sl: r2j(p.sl), be: r2j(p.be), trail: r2j(p.trail), tp: r2j(p.tp), tpr: p.tpr, t_in: isoVN(p.t),
         be_hit: p.t1, trailing: p.mx >= RR.TRAIL, sl_now: r2j(p.slNow), id: `BO-${p.side}-${p.t}` } : null;
       const hiN = Math.max(...h1.h.slice(li - 19, li + 1)), loN = Math.min(...h1.l.slice(li - 19, li + 1));
-      const status = open ? `Đang giữ lệnh ${open.side} từ ${open.entry}.` : t4b === "Tăng" ? `H4 tăng: chờ nến H1 đóng cửa trên đỉnh 20 nến ${r2j(hiN)} để MUA.`
-        : t4b === "Giảm" ? `H4 giảm: chờ nến H1 đóng cửa dưới đáy 20 nến ${r2j(loN)} để BÁN.` : "H4 đi ngang: đứng ngoài.";
+      const status = open ? `Đang giữ lệnh ${open.side} từ ${open.entry}.` : t4b === "Tăng" ? `H4 tăng: chờ nến H1 đóng cửa trên đỉnh 20 nến ${r2j(hiN)} để MUA (cần EMA20 H1 trên EMA50).`
+        : t4b === "Giảm" ? `H4 giảm: chờ nến H1 đóng cửa dưới đáy 20 nến ${r2j(loN)} để BÁN (cần EMA20 H1 dưới EMA50).` : "H4 đi ngang: đứng ngoài.";
       return { status, trend: t4b, open, fresh: p && p.t >= h1.t[Math.max(li - 1, 0)] ? open : null, sigs: sd.map((x, i) => (x ? h1.t[i] : 0)).filter(Boolean), trades: tr, risk_now: r2j(1.5 * a1[li]) };
     })();
     const t4 = tr4[h4.c.length - 1], z1 = zone[h1.c.length - 1];
