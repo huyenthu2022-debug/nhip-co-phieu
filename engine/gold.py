@@ -323,6 +323,7 @@ def backtest(m15, side, lvl, kind, risk, start=200):
 # Từ 01/12/2026 (trước đó 2 ATR, chốt 8R). Backtest 2 năm M15 sau phí: 206 lệnh, +119R, hệ số 2,33, sụt tối đa 10,3R,
 # dừng lỗ trung vị ~19 giá (cách cũ: 161 lệnh, +112R, hệ số 2,59, sụt 7,1R, dừng lỗ ~25 giá).
 BO_LOOK, BO_ATR, BO_TP_R = 20, 1.5, 12.0
+BO_MAX_RISK = 25.0  # trần dừng lỗ 25 giá ở mức vàng 3.850 (co giãn theo giá): 192 lệnh, +124R, hệ số 2,59, sụt 7,2R
 # Lệnh đã mở theo cách cũ trước khi đổi thì vẫn quản lý theo cách cũ cho tới khi đóng.
 BO_V2_FROM = pd.Timestamp("2026-12-01 03:00", tz="UTC")
 BO_OLD_ATR, BO_OLD_TP_R, BO_OLD_FROM = 2.0, 8.0, pd.Timestamp("2026-12-01 00:00", tz="UTC")
@@ -349,7 +350,9 @@ def bo_setups(h1, h4tr_h1):
     side = np.where((h1["close"] > dhi) & (h4tr_h1 == "Tăng"), 1, np.where((h1["close"] < dlo) & (h4tr_h1 == "Giảm"), -1, 0))
     side = bo_filter(h1, side)
     k = np.array([bo_params(t)[0] for t in h1.index])
-    return side, (k * h1["atr"]).to_numpy(), dhi, dlo
+    old = (h1.index >= BO_OLD_FROM) & (h1.index < BO_V2_FROM)
+    cap = np.where(old, np.inf, BO_MAX_RISK * h1["close"].to_numpy() / REF_PRICE)
+    return side, np.minimum(k * h1["atr"].to_numpy(), cap), dhi, dlo
 
 
 def bo_backtest(h1, side, risk, start=500):
@@ -412,7 +415,7 @@ def bo_build(h1, h4tr_all, now):
         status = "H4 đi ngang: đứng ngoài."
     return {"name": "Phá đỉnh/đáy 20 nến H1 theo H4", "status": status, "trend": t4, "open": open_pos, "fresh": fresh,
             "stats": stats(trades), "trades": [trade_out(x) for x in trades[-30:]][::-1],
-            "atr_h1": r2(last["atr"]), "risk_now": r2(BO_ATR * last["atr"]), "atr_k": BO_ATR, "tp_r": BO_TP_R}
+            "atr_h1": r2(last["atr"]), "risk_now": r2(min(BO_ATR * last["atr"], BO_MAX_RISK * last["close"] / REF_PRICE)), "atr_k": BO_ATR, "tp_r": BO_TP_R}
 
 
 def stats(trades):

@@ -334,6 +334,7 @@ alertcondition(opened and pos == -1, "Nhịp Vàng BÁN", "XAUUSD BÁN ngay sau 
 useBo   = input.bool(true, "Hệ 2: phá đỉnh/đáy 20 nến H1 theo H4")
 boAtrK  = input.float(1.5, "Hệ 2: dừng lỗ (số ATR H1)", minval = 0.5, step = 0.25)
 boTpR   = input.float(12.0, "Hệ 2: chốt tối đa (R)", minval = 2, step = 0.5)
+boMaxSl = input.float(25.0, "Hệ 2: dừng lỗ tối đa (giá, ở mức vàng 3.850)", minval = 5, step = 1)
 boBars() =>
     hi20 = ta.highest(high, 20)[1]
     lo20 = ta.lowest(low, 20)[1]
@@ -380,7 +381,7 @@ if useBo and bPos == 0 and newH1 and not na(hHi)
     if bDir != 0
         bPos  := bDir
         bE    := hC
-        bRisk := boAtrK * hAtr
+        bRisk := math.min(boAtrK * hAtr, boMaxSl * hC / 3850)
         bSl   := bE - bPos * bRisk
         bSl0  := bSl
         bBe   := bE + bPos * beR * bRisk

@@ -250,7 +250,8 @@
           continue;
         }
         if (sd[i] && a1[i] > 0) {
-          const d = sd[i], e = h1.c[i], [k, tpr] = prm(h1.t[i]), rk = k * a1[i];
+          const d = sd[i], e = h1.c[i], [k, tpr] = prm(h1.t[i]), old = h1.t[i] >= OLD0 && h1.t[i] < NEW0,
+            rk = old ? k * a1[i] : Math.min(k * a1[i], 25 * e / 3850);  // trần SL 25 giá ở mức 3.850
           p = { d, side: d > 0 ? "MUA" : "BÁN", entry: e, risk: rk, sl: e - d * rk, slNow: e - d * rk, be: e + d * rk, trail: e + d * RR.TRAIL * rk, tp: e + d * tpr * rk, tpr, t: h1.t[i], mx: 0, t1: false };
         }
       }
@@ -260,7 +261,7 @@
       const hiN = Math.max(...h1.h.slice(li - 19, li + 1)), loN = Math.min(...h1.l.slice(li - 19, li + 1));
       const status = open ? `Đang giữ lệnh ${open.side} từ ${open.entry}.` : t4b === "Tăng" ? `H4 tăng: chờ nến H1 đóng cửa trên đỉnh 20 nến ${r2j(hiN)} để MUA (cần EMA20 H1 trên EMA50).`
         : t4b === "Giảm" ? `H4 giảm: chờ nến H1 đóng cửa dưới đáy 20 nến ${r2j(loN)} để BÁN (cần EMA20 H1 dưới EMA50).` : "H4 đi ngang: đứng ngoài.";
-      return { status, trend: t4b, open, fresh: p && p.t >= h1.t[Math.max(li - 1, 0)] ? open : null, sigs: sd.map((x, i) => (x ? h1.t[i] : 0)).filter(Boolean), trades: tr, risk_now: r2j(1.5 * a1[li]) };
+      return { status, trend: t4b, open, fresh: p && p.t >= h1.t[Math.max(li - 1, 0)] ? open : null, sigs: sd.map((x, i) => (x ? h1.t[i] : 0)).filter(Boolean), trades: tr, risk_now: r2j(Math.min(1.5 * a1[li], 25 * h1.c[li] / 3850)) };
     })();
     const t4 = tr4[h4.c.length - 1], z1 = zone[h1.c.length - 1];
     const m15 = m.c[last] > m20[last] && m20[last] > m50[last] ? "Tăng" : m.c[last] < m20[last] && m20[last] < m50[last] ? "Giảm" : "Đi ngang";
@@ -344,7 +345,7 @@
     const o = b.open, p = live ?? G.price;
     if (!o) {
       el.innerHTML = `<div class="label">Hệ 2 · Trạng thái</div><div class="side" style="color:var(--muted)">Chờ tín hiệu</div>
-        <p><b>${b.status}</b></p><p class="sub">Dừng lỗ hiện tại sẽ khoảng ${fmt(b.risk_now)} giá (1,5 ATR H1). Vào lệnh ngay khi nến H1 đóng cửa phá vỡ.</p>`;
+        <p><b>${b.status}</b></p><p class="sub">Dừng lỗ hiện tại sẽ khoảng ${fmt(b.risk_now)} giá (1,5 ATR H1, tối đa ~25 giá). Vào lệnh ngay khi nến H1 đóng cửa phá vỡ.</p>`;
     } else {
       const d = o.side === "MUA" ? 1 : -1, risk = Math.abs(o.entry - o.sl), rNow = d * (p - o.entry) / risk;
       el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center">
