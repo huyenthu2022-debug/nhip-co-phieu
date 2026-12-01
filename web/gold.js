@@ -465,6 +465,11 @@
       const k = hl.get(t), d = { time: t + off, open: c.o[i], high: c.h[i], low: c.l[i], close: c.c[i] };
       return k ? { ...d, color: k, borderColor: k, wickColor: k } : d;
     }));
+    const marks = ents.filter(m => m.ts >= t0).map(({ ts, x }) => x.side === "MUA"
+      ? { time: ts + off, position: "belowBar", color: HL.MUA, shape: "arrowUp", text: "MUA", size: 2 }
+      : { time: ts + off, position: "aboveBar", color: HL.BÁN, shape: "arrowDown", text: "BÁN", size: 2 });
+    if (pd && pd.ts >= t0) marks.push({ time: pd.ts + off, position: pd.x.side === "MUA" ? "belowBar" : "aboveBar", color: HL.CHO, shape: "circle", text: "chờ" });
+    candles.setMarkers(marks.sort((a, b) => a.time - b.time));
     const t = bOpens[bOpens.length - 1];
     if (t) [[t.sl_now, down, "Dừng lỗ"], [t.entry, cssVar("--muted"), "Vào"], [t.be, cssVar("--muted"), "Hoà vốn 1:1"], [t.tp1, up, "Lệnh 1 chốt 1:2,5"], [t.tp, up, "Lệnh 2 chốt 1:8"]]
       .forEach(([p, col, title]) => p != null && candles.createPriceLine({ price: p, color: col, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title }));
