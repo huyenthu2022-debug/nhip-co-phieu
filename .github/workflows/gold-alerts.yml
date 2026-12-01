@@ -20,6 +20,8 @@ jobs:
       NTFY_TOPIC: ${{ secrets.NTFY_TOPIC || 'nhipvang-9527e5cd76' }}
       DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
       GH_TOKEN: ${{ github.token }}
+      OANDA_TOKEN: ${{ secrets.OANDA_TOKEN }}
+      OANDA_ENV: ${{ secrets.OANDA_ENV }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

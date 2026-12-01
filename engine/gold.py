@@ -114,7 +114,29 @@ def shift_to_spot(df, spot):
     return df, basis
 
 
+def oanda(granularity, count=5000):
+    """Nến XAU_USD giá BID của OANDA (giống chart OANDA:XAUUSD trên TradingView). Cần secret OANDA_TOKEN
+    (token API của tài khoản demo/practice miễn phí; đặt OANDA_ENV=live nếu là tài khoản thật)."""
+    host = "api-fxtrade.oanda.com" if os.environ.get("OANDA_ENV", "").lower() == "live" else "api-fxpractice.oanda.com"
+    url = f"https://{host}/v3/instruments/XAU_USD/candles?granularity={granularity}&count={count}&price=B"
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {os.environ['OANDA_TOKEN'].strip()}",
+                                               "Accept-Datetime-Format": "UNIX"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        k = json.loads(r.read().decode())["candles"]
+    df = pd.DataFrame([[float(c["bid"][x]) for x in "ohlc"] + [float(c.get("volume", 0))] for c in k],
+                      columns=["open", "high", "low", "close", "volume"],
+                      index=pd.to_datetime([float(c["time"]) for c in k], unit="s", utc=True))
+    return df[~df.index.duplicated(keep="last")].sort_index()
+
+
 def fetch_real():
+    if os.environ.get("OANDA_TOKEN", "").strip():
+        try:
+            h1, m15 = oanda("H1"), oanda("M15")
+            last = float(m15["close"].iloc[-1])
+            return h1, m15, {"source": "OANDA XAU_USD (giá bid, như chart OANDA)", "spot_source": "OANDA", "spot": last, "basis": 0.0}
+        except Exception as e:
+            print(f"OANDA lỗi: {e}, dùng nguồn dự phòng", file=sys.stderr)
     spot, spot_src = spot_price()
     try:
         h1, m15, src = yahoo("1h", "730d"), yahoo("15m", "60d"), "COMEX GC=F (Yahoo), dời theo giá giao ngay"
