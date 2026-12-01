@@ -75,8 +75,10 @@
     alertUser(text, body);
   }
   function checkBo() {
-    const b = G.bo, o = b && b.open;
-    if (!o) return;
+    const b = G.bo, opens = b ? (b.opens || (b.open ? [b.open] : [])) : [];
+    opens.forEach(checkBoOne);
+  }
+  function checkBoOne(o) {
     const id = o.id, d = o.side === "MUA" ? 1 : -1, past = p => live != null && d * (live - p) >= 0;
     once("bo:" + id, `[Hệ 2] ${o.side} ${fmt(o.entry)} (phá ${d > 0 ? "đỉnh" : "đáy"} 20 nến H1)`, `Dừng lỗ ${fmt(o.sl_now)} · hoà vốn khi tới ${fmt(o.be)} · kéo SL từ ${fmt(o.trail)}${o.tp != null ? " · tối đa " + fmt(o.tp) : " · không đặt TP"}`);
     if (live == null) return;
@@ -234,9 +236,10 @@
       const ok = (i, d) => { const t = h1.t[i]; if (t >= OLD0 && t < NEW0) return true; const v = new Date((t + 7 * 3600) * 1000);
         return d * (a20[i] - a50[i]) > 0 && !(v.getUTCDay() === 5 && v.getUTCHours() >= 19); };
       const sd = h1.c.map((c, i) => { const d = i < 20 ? 0 : c > hi20(i) && T4h[i] === "Tăng" ? 1 : c < lo20(i) && T4h[i] === "Giảm" ? -1 : 0; return d && ok(i, d) ? d : 0; });
-      const tr = []; let p = null;
+      // Tối đa 2 lệnh: lệnh mới chỉ vào khi mọi lệnh đang giữ đã dời SL về giá vào (giống bo_backtest trong engine).
+      const MAXP = 2, tr = []; let P = [];
       for (let i = Math.min(200, nh - 1); i < nh; i++) {
-        if (p) {
+        P = P.filter(p => {
           const d = p.d, fav = d * ((d > 0 ? h1.h[i] : h1.l[i]) - p.entry) / p.risk;
           let res = null;
           if (d > 0 ? h1.l[i] <= p.slNow : h1.h[i] >= p.slNow) res = d * (p.slNow - p.entry) / p.risk;
@@ -246,22 +249,24 @@
             if (fav >= RR.BE && d * (p.entry - p.slNow) > 0) { p.slNow = p.entry; p.t1 = true; }
             if (p.mx >= RR.TRAIL) { const nsl = p.entry + d * (p.mx - RR.GAP) * p.risk; if (d * (nsl - p.slNow) > 0) p.slNow = nsl; }
           }
-          if (res != null) { tr.push(p.t); p = null; }
-          continue;
-        }
-        if (sd[i] && a1[i] > 0) {
+          if (res != null) { tr.push(p.t); return false; }
+          return true;
+        });
+        const free = P.length < MAXP && P.every(p => p.d * (p.slNow - p.entry) >= 0);
+        if (free && sd[i] && a1[i] > 0) {
           const d = sd[i], e = h1.c[i], [k, tpr] = prm(h1.t[i]), old = h1.t[i] >= OLD0 && h1.t[i] < NEW0,
             rk = old ? k * a1[i] : Math.min(k * a1[i], 25 * e / 3850);  // trần SL 25 giá ở mức 3.850
-          p = { d, side: d > 0 ? "MUA" : "BÁN", entry: e, risk: rk, sl: e - d * rk, slNow: e - d * rk, be: e + d * rk, trail: e + d * RR.TRAIL * rk, tp: tpr ? e + d * tpr * rk : null, tpr, t: h1.t[i], mx: 0, t1: false };
+          P.push({ d, side: d > 0 ? "MUA" : "BÁN", entry: e, risk: rk, sl: e - d * rk, slNow: e - d * rk, be: e + d * rk, trail: e + d * RR.TRAIL * rk, tp: tpr ? e + d * tpr * rk : null, tpr, t: h1.t[i], mx: 0, t1: false });
         }
       }
       const li = nh - 1, t4b = T4h[li];
-      const open = p ? { side: p.side, entry: r2j(p.entry), sl: r2j(p.sl), be: r2j(p.be), trail: r2j(p.trail), tp: p.tp == null ? null : r2j(p.tp), tpr: p.tpr, t_in: isoVN(p.t),
-        be_hit: p.t1, trailing: p.mx >= RR.TRAIL, sl_now: r2j(p.slNow), id: `BO-${p.side}-${p.t}` } : null;
+      const opens = P.map(p => ({ side: p.side, entry: r2j(p.entry), sl: r2j(p.sl), be: r2j(p.be), trail: r2j(p.trail), tp: p.tp == null ? null : r2j(p.tp), tpr: p.tpr, t_in: isoVN(p.t),
+        be_hit: p.t1, trailing: p.mx >= RR.TRAIL, sl_now: r2j(p.slNow), id: `BO-${p.side}-${p.t}` }));
+      const open = opens[0] || null, pl = P[P.length - 1];
       const hiN = Math.max(...h1.h.slice(li - 19, li + 1)), loN = Math.min(...h1.l.slice(li - 19, li + 1));
-      const status = open ? `Đang giữ lệnh ${open.side} từ ${open.entry}.` : t4b === "Tăng" ? `H4 tăng: chờ nến H1 đóng cửa trên đỉnh 20 nến ${r2j(hiN)} để MUA (cần EMA20 H1 trên EMA50).`
+      const status = open ? `Đang giữ ${opens.map(o => `lệnh ${o.side} từ ${o.entry}`).join(" và ")}.` + (opens.length < MAXP ? (opens.every(o => o.be_hit) ? " Có thể vào thêm 1 lệnh cùng chiều khi có tín hiệu mới." : " Lệnh thứ 2 chỉ vào khi lệnh này đã dời SL về giá vào.") : "") : t4b === "Tăng" ? `H4 tăng: chờ nến H1 đóng cửa trên đỉnh 20 nến ${r2j(hiN)} để MUA (cần EMA20 H1 trên EMA50).`
         : t4b === "Giảm" ? `H4 giảm: chờ nến H1 đóng cửa dưới đáy 20 nến ${r2j(loN)} để BÁN (cần EMA20 H1 dưới EMA50).` : "H4 đi ngang: đứng ngoài.";
-      return { status, trend: t4b, open, fresh: p && p.t >= h1.t[Math.max(li - 1, 0)] ? open : null, sigs: sd.map((x, i) => (x ? h1.t[i] : 0)).filter(Boolean), trades: tr, risk_now: r2j(Math.min(1.5 * a1[li], 25 * h1.c[li] / 3850)) };
+      return { status, trend: t4b, open, opens, fresh: pl && pl.t >= h1.t[Math.max(li - 1, 0)] ? opens[opens.length - 1] : null, sigs: sd.map((x, i) => (x ? h1.t[i] : 0)).filter(Boolean), trades: tr, risk_now: r2j(Math.min(1.5 * a1[li], 25 * h1.c[li] / 3850)) };
     })();
     const t4 = tr4[h4.c.length - 1], z1 = zone[h1.c.length - 1];
     const m15 = m.c[last] > m20[last] && m20[last] > m50[last] ? "Tăng" : m.c[last] < m20[last] && m20[last] < m50[last] ? "Giảm" : "Đi ngang";
@@ -283,10 +288,10 @@
   }
   function applyRT() {
     if (!RT || !G || G.demo) return false;
-    const key = () => JSON.stringify([G.tf, G.status, G.fresh, G.open, G.bo && [G.bo.status, G.bo.open]]);
+    const key = () => JSON.stringify([G.tf, G.status, G.fresh, G.open, G.bo && [G.bo.status, G.bo.opens]]);
     const before = key();
     Object.assign(G, { tf: RT.tf, status: RT.status, fresh: RT.fresh, open: RT.open, piv: RT.piv, rsi_m15: RT.rsi_m15, rsi_h1: RT.rsi_h1, rt_bar: RT.bar });
-    if (G.bo) Object.assign(G.bo, { status: RT.bo.status, trend: RT.bo.trend, open: RT.bo.open, fresh: RT.bo.fresh, risk_now: RT.bo.risk_now });
+    if (G.bo) Object.assign(G.bo, { status: RT.bo.status, trend: RT.bo.trend, open: RT.bo.open, opens: RT.bo.opens, fresh: RT.bo.fresh, risk_now: RT.bo.risk_now });
     return before !== key();
   }
   async function rtTick() {
@@ -342,14 +347,15 @@
   function paintBo() {
     const b = G.bo, el = $("#gBo");
     if (!b) { el.innerHTML = '<div class="empty">Chưa có dữ liệu hệ 2.</div>'; return; }
-    const o = b.open, p = live ?? G.price;
-    if (!o) {
+    const opens = b.opens || (b.open ? [b.open] : []), p = live ?? G.price;
+    if (!opens.length) {
       el.innerHTML = `<div class="label">Hệ 2 · Trạng thái</div><div class="side" style="color:var(--muted)">Chờ tín hiệu</div>
         <p><b>${b.status}</b></p><p class="sub">Dừng lỗ hiện tại sẽ khoảng ${fmt(b.risk_now)} giá (1,5 ATR H1, tối đa ~25 giá). Vào lệnh ngay khi nến H1 đóng cửa phá vỡ.</p>`;
     } else {
+      el.innerHTML = opens.map((o, n) => {
       const d = o.side === "MUA" ? 1 : -1, risk = Math.abs(o.entry - o.sl), rNow = d * (p - o.entry) / risk;
-      el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center">
-          <div><div class="label">Hệ 2 · Lệnh đang mở</div><div class="side ${d > 0 ? "up" : "down"}">${d > 0 ? "BUY" : "SELL"} ${fmt(o.entry)}</div></div>
+      return `<div style="display:flex${n ? ";margin-top:18px;padding-top:14px;border-top:1px solid var(--line)" : ""};justify-content:space-between;align-items:center">
+          <div><div class="label">Hệ 2 · Lệnh đang mở${opens.length > 1 ? ` ${n + 1}/${opens.length}` : ""}</div><div class="side ${d > 0 ? "up" : "down"}">${d > 0 ? "BUY" : "SELL"} ${fmt(o.entry)}</div></div>
           <div style="text-align:right"><div class="label">Lãi/lỗ hiện tại</div><div class="num ${rNow >= 0 ? "up" : "down"}" style="font-size:18px;font-weight:700">${rNow >= 0 ? "+" : ""}${fmt(rNow)}R</div></div></div>
         <div class="lv">
           ${row("Giá vào", o.entry, "")}
@@ -359,7 +365,8 @@
           ${o.tp != null ? row("Chốt tối đa", o.tp, `1:${o.tpr}`, "up") : ""}
         </div>
         ${ladder(o, p)}
-        <p class="sig-meta">Vào lúc ${o.t_in.replace("T", " ")} (giờ VN, nến H1). ${b.status}</p>`;
+        <p class="sig-meta">Vào lúc ${o.t_in.replace("T", " ")} (giờ VN, nến H1).${n === opens.length - 1 ? " " + b.status : ""}</p>`;
+      }).join("");
     }
     const s = b.stats || {}, card = (l, v, sub = "") => `<div class="stat"><div class="label">${l}</div><div class="v">${v}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
     $("#gBoStats").innerHTML = s.n ? [
@@ -375,7 +382,8 @@
     }</tbody>`;
   }
   function ladder(t, p) {
-    const lo = Math.min(t.sl, t.tp), hi = Math.max(t.sl, t.tp), span = hi - lo || 1;
+    const far = t.tp != null ? t.tp : t.entry + (t.trail - t.entry) * 5 / 3;  // không có TP: thang tới mốc 5R
+    const lo = Math.min(t.sl, far), hi = Math.max(t.sl, far), span = hi - lo || 1;
     const pos = v => Math.max(0, Math.min(100, (v - lo) / span * 100));
     const buy = t.side === "MUA", e = pos(t.entry);
     const bg = buy ? `linear-gradient(90deg, var(--down-soft) 0 ${e}%, var(--up-soft) ${e}% 100%)` : `linear-gradient(90deg, var(--up-soft) 0 ${e}%, var(--down-soft) ${e}% 100%)`;
