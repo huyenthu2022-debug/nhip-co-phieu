@@ -537,7 +537,7 @@ def telegram(data, prev):
                      f"Dừng lỗ: {f['sl']}\nTới {f['be']} (1:1): dời SL về giá vào\nTới {f.get('trail')} (1:{TRAIL_START:g}): kéo SL cách {TRAIL_GAP:g}R\n"
                      f"Chốt tối đa (1:{TP_R:g}): {f['tp']}\nH4 {data['tf']['H4']}. Không phải khuyến nghị đầu tư."))
     b = data.get("bo") or {}
-    bf = b.get("fresh")
+    bf = b.get("fresh") or b.get("open")  # lệnh đang mở mà chưa báo (vd. lượt chạy bị trễ) cũng được báo
     if bf and bf["id"] not in sent:
         icon = "🟢" if bf["side"] == "MUA" else "🔴"
         msgs.append((bf["id"], f"{icon} [Hệ 2 · Phá đỉnh/đáy H1] XAUUSD {bf['side']} {bf['entry']} (vào ngay)\nDừng lỗ: {bf['sl']}\n"

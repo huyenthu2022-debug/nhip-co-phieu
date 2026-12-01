@@ -1,0 +1,54 @@
+# Báo lệnh vàng (Hệ 2) gần như theo thời gian thực: một lượt chạy giữ vòng lặp ~5,5 giờ, tính lại sau mỗi
+# 15 phút (phút 1, 16, 31, 46), rồi tự gọi lượt kế tiếp. Lịch cron chỉ là dự phòng nếu chuỗi bị đứt,
+# vì GitHub hay bỏ qua các lượt chạy theo lịch. Trạng thái tin đã gửi lưu ở nhánh "alerts" để không báo trùng.
+name: Báo lệnh vàng
+on:
+  schedule:
+    - cron: "11 */2 * * 0-5"
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency: { group: gold-alerts, cancel-in-progress: false }
+jobs:
+  loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC || 'nhipvang-9527e5cd76' }}
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt
+      - name: Lấy trạng thái tin đã gửi
+        run: |
+          mkdir -p web/data
+          if git fetch -q --depth 1 origin alerts; then git show FETCH_HEAD:gold.json > web/data/gold.json || true; fi
+      - name: Vòng lặp tính tín hiệu và báo lệnh
+        run: |
+          end=$((SECONDS + 330*60))
+          while [ $SECONDS -lt $end ]; do
+            dow=$(date -u +%u); hr=$(date -u +%H)
+            # thị trường vàng nghỉ từ tối thứ 6 (21h UTC) đến tối Chủ nhật (22h UTC)
+            if ! { [ "$dow" = 6 ] || { [ "$dow" = 5 ] && [ "$hr" -ge 21 ]; } || { [ "$dow" = 7 ] && [ "$hr" -lt 22 ]; }; }; then
+              before=$(sha1sum web/data/gold.json 2>/dev/null | cut -c1-40)
+              python engine/gold.py || echo "gold.py lỗi, thử lại lượt sau"
+              after=$(sha1sum web/data/gold.json 2>/dev/null | cut -c1-40)
+              if [ -f web/data/gold.json ] && [ "$before" != "$after" ]; then
+                d=$(mktemp -d); cp web/data/gold.json "$d/"
+                (cd "$d" && git init -q -b alerts && git add -A \
+                  && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Trạng thái báo lệnh" \
+                  && git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" alerts) || echo "lưu trạng thái lỗi"
+              fi
+            fi
+            # chờ tới phút 1/16/31/46 kế tiếp
+            now=$(date -u +%s); next=$(( (now/900 + 1)*900 + 60 )); sleep $(( next - now ))
+          done
+      - name: Gọi lượt kế tiếp
+        if: always()
+        run: gh api -X POST repos/${{ github.repository }}/actions/workflows/gold-alerts.yml/dispatches -f ref=${{ github.ref_name }}
