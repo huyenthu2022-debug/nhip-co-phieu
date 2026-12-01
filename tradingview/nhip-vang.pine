@@ -13,7 +13,7 @@
 //   SL sau râu nến quét + 0,1 ATR, tối thiểu 10 giá, bỏ tín hiệu nếu cần hơn 15 giá.
 //   Tới 1:1 dời SL về giá vào; từ 1:3 kéo SL luôn cách mức lãi cao nhất 1,5R; chốt hết ở 1:8.
 // Mặc định chỉ chạy Hệ 2; bật lại Hệ 1 bằng ô "Hệ 1: quét thanh khoản M15" trong cài đặt.
-// Hệ 2 (song song): phá đỉnh/đáy 20 nến H1 theo H4, vào ngay, SL 1,5 ATR H1, cùng cách dời SL/kéo SL, không chốt cố định.
+// Hệ 2 (song song): phá đỉnh/đáy 20 nến H1 theo H4, vào ngay, SL 2,5 ATR H1 tối đa 25 giá, kéo SL từ 4R, không chốt cố định.
 // Tín hiệu tham khảo, không phải lời khuyên đầu tư.
 indicator("Nhịp Vàng · H4 xu hướng · H1 vùng · M15 quét thanh khoản", shorttitle = "Nhịp Vàng", overlay = true, max_labels_count = 500, max_boxes_count = 500, max_lines_count = 500)
 
@@ -328,13 +328,14 @@ alertcondition(opened and pos == 1, "Nhịp Vàng MUA", "XAUUSD MUA ngay sau khi
 alertcondition(opened and pos == -1, "Nhịp Vàng BÁN", "XAUUSD BÁN ngay sau khi quét thanh khoản")
 
 // ---------- Hệ 2: phá đỉnh/đáy 20 nến H1 theo xu hướng H4 (chạy song song, dùng chung cảnh báo) ----------
-// Nến H1 đóng cửa trên đỉnh 20 nến H1 trước đó khi H4 tăng: MUA ngay (BÁN ngược lại). SL 1,5 ATR H1.
-// Tới 1:1 dời SL về giá vào; từ 1:3 kéo SL cách mức lãi cao nhất 1,5R; không chốt cố định, giữ tới khi SL bị chạm.
-// Lọc: EMA20 H1 cùng chiều với EMA50 H1, bỏ tín hiệu tối thứ Sáu từ 19h giờ VN.
+// Nến H1 đóng cửa trên đỉnh 20 nến H1 trước đó khi H4 tăng: MUA ngay (BÁN ngược lại). SL 2,5 ATR H1, tối đa 25 giá.
+// Tới 1:1 dời SL về giá vào; từ 1:4 kéo SL cách mức lãi cao nhất 1,5R; không chốt cố định, giữ tới khi SL bị chạm.
+// Nhồi tối đa 1 lệnh: cùng chiều, lệnh đầu đã hoà vốn, SL lệnh nhồi không vượt qua giá vào lệnh đầu.
 useBo   = input.bool(true, "Hệ 2: phá đỉnh/đáy 20 nến H1 theo H4")
-boAtrK  = input.float(1.5, "Hệ 2: dừng lỗ (số ATR H1)", minval = 0.5, step = 0.25)
+boAtrK  = input.float(2.5, "Hệ 2: dừng lỗ (số ATR H1)", minval = 0.5, step = 0.25)
+boTrail = input.float(4.0, "Hệ 2: bắt đầu kéo SL khi đạt (R)", minval = 1, step = 0.5)
 boTpR   = input.float(0.0, "Hệ 2: chốt tối đa (R), 0 = không chốt, kéo SL tới khi chạm", minval = 0, step = 0.5)
-boMaxSl = input.float(25.0, "Hệ 2: dừng lỗ tối đa (giá, ở mức vàng 3.850)", minval = 5, step = 1)
+boMaxSl = input.float(25.0, "Hệ 2: dừng lỗ tối đa (giá, ở mức vàng 3.600)", minval = 5, step = 1)
 boBars() =>
     hi20 = ta.highest(high, 20)[1]
     lo20 = ta.lowest(low, 20)[1]
@@ -344,7 +345,7 @@ boBars() =>
     [close[1], hi20[1], lo20[1], a[1], time[1], e20[1] - e50[1]]
 [hC, hHi, hLo, hAtr, hT, hEd] = request.security(syminfo.tickerid, "60", boBars(), lookahead = barmerge.lookahead_on)
 // Lọc chất lượng: EMA20 H1 cùng chiều lệnh so với EMA50 H1; bỏ nến H1 mở từ 19h thứ Sáu giờ VN
-boFilt  = input.bool(true, "Hệ 2: lọc EMA20/EMA50 H1 và bỏ tối thứ Sáu")
+boFilt  = input.bool(false, "Hệ 2: lọc EMA20/EMA50 H1 và bỏ tối thứ Sáu (mặc định tắt)")
 boFri   = dayofweek(hT, "Asia/Ho_Chi_Minh") == dayofweek.friday and hour(hT, "Asia/Ho_Chi_Minh") >= 19
 newH1 = hT != hT[1]
 
@@ -389,14 +390,20 @@ if array.size(bps) > 0
 if useBo and boFree and newH1 and not na(hHi)
     bDir0 = hC > hHi and h4 == 1 ? 1 : hC < hLo and h4 == -1 ? -1 : 0
     bDir = boFilt and (bDir0 * hEd <= 0 or boFri) ? 0 : bDir0
+    // Lệnh nhồi an toàn: cùng chiều lệnh đầu, SL không vượt qua giá vào lệnh đầu
+    if bDir != 0 and array.size(bps) > 0
+        p0 = array.get(bps, 0)
+        sl2 = hC - bDir * math.min(boAtrK * hAtr, boMaxSl * hC / 3600)
+        if bDir != p0.d or bDir * (sl2 - p0.e) < 0
+            bDir := 0
     if bDir != 0
-        nRk = math.min(boAtrK * hAtr, boMaxSl * hC / 3850)
+        nRk = math.min(boAtrK * hAtr, boMaxSl * hC / 3600)
         nE  = hC
         nSl = nE - bDir * nRk
         nBe = nE + bDir * beR * nRk
-        nTr = nE + bDir * trailAt * nRk
+        nTr = nE + bDir * boTrail * nRk
         nTp = boTpR > 0 ? nE + bDir * boTpR * nRk : na
-        nNth = array.size(bps) > 0 ? " · LỆNH THỨ 2" : ""
+        nNth = array.size(bps) > 0 ? " · LỆNH NHỒI" : ""
         alert("XAUUSD [Hệ 2 · phá " + (bDir == 1 ? "đỉnh" : "đáy") + " 20 nến H1" + nNth + "] " + sideTxt(bDir) + " NGAY " + f(nE) + " | SL " + f(nSl) + " | Hoà vốn tại " + f(nBe) + " | Kéo SL từ " + f(nTr) + " | " + (boTpR > 0 ? "Tối đa " + f(nTp) : "Không TP, kéo SL theo giá"), alert.freq_once_per_bar)
         // Vẽ vùng lệnh: ĐỎ = từ giá vào tới dừng lỗ, XANH = từ giá vào tới mốc kéo SL 1:3
         np = BoPos.new(bDir, nE, nSl, nSl, nBe, nTr, nTp, nRk, 0.0, false, false,
@@ -433,11 +440,11 @@ if array.size(bps) > 0
                 q.sl := q.e
                 q.t1 := true
                 alert("XAUUSD [Hệ 2]: lệnh " + sideTxt(q.d) + " từ " + f(q.e) + " đạt 1:1, dời dừng lỗ về giá vào", alert.freq_once_per_bar)
-            if q.mx >= trailAt
+            if q.mx >= boTrail
                 bNsl = q.e + q.d * (q.mx - trailGap) * q.risk
                 if q.d * (bNsl - q.sl) > 0
                     if not q.trailOn
-                        alert("XAUUSD [Hệ 2]: lệnh " + sideTxt(q.d) + " từ " + f(q.e) + " đạt 1:" + str.tostring(trailAt) + ", bắt đầu kéo dừng lỗ", alert.freq_once_per_bar)
+                        alert("XAUUSD [Hệ 2]: lệnh " + sideTxt(q.d) + " từ " + f(q.e) + " đạt 1:" + str.tostring(boTrail) + ", bắt đầu kéo dừng lỗ", alert.freq_once_per_bar)
                     q.trailOn := true
                     q.sl := bNsl
         if not na(bExit)
@@ -475,7 +482,7 @@ if array.size(bps) > 0
         label.set_xy(q.tSl, x2, q.sl)
         label.set_text(q.tSl, (q.trailOn ? "SL ĐANG KÉO THEO LÃI  " : q.t1 ? "SL ĐÃ VỀ GIÁ VÀO  " : "DỪNG LỖ (SL)  ") + f(q.sl) + (q.t1 or q.trailOn ? "" : "   −" + f(math.abs(q.e - q.sl))))
         label.set_xy(q.tTr, x2, q.tr)
-        label.set_text(q.tTr, (q.trailOn ? "ĐÃ ĐẠT 1:3 ✓ đang kéo SL" : "MỐC KÉO SL 1:3  " + f(q.tr) + "   +" + f(math.abs(q.tr - q.e))))
+        label.set_text(q.tTr, (q.trailOn ? "ĐÃ ĐẠT 1:" + str.tostring(boTrail) + " ✓ đang kéo SL" : "MỐC KÉO SL 1:" + str.tostring(boTrail) + "  " + f(q.tr) + "   +" + f(math.abs(q.tr - q.e))))
         label.set_xy(q.tMx, x2, q.tp)
         label.set_text(q.tMx, boTpR > 0 ? "CHỐT TỐI ĐA (TP) 1:" + str.tostring(boTpR) + "  " + f(q.tp) : "")
         label.set_xy(q.tEn, x2, q.e)
@@ -503,7 +510,7 @@ if showTable and barstate.islast
     cell(1, "Hệ 2", not useBo ? "Tắt" : st, nb == 0 ? color.white : q.d == 1 ? color.lime : color.red)
     cell(2, "Dừng lỗ (SL)", nb == 0 ? "–" : f(q.sl) + (q.trailOn ? " (đang kéo)" : q.t1 ? " (ở giá vào)" : ""), cDn)
     cell(3, "Hoà vốn khi tới", nb == 0 ? "–" : f(q.be) + (q.t1 ? " ✓" : " (1:1)"), color.white)
-    cell(4, "Kéo SL từ", nb == 0 ? "–" : f(q.tr) + (q.trailOn ? " ✓" : " (1:3)"), cUp)
+    cell(4, "Kéo SL từ", nb == 0 ? "–" : f(q.tr) + (q.trailOn ? " ✓" : " (1:" + str.tostring(boTrail) + ")"), cUp)
     cell(5, "Chốt tối đa (TP)", nb == 0 ? "–" : boTpR > 0 ? f(q.tp) + " (1:" + str.tostring(boTpR) + ")" : "Không TP, kéo SL theo giá", cUp)
     cell(6, "Kết quả Hệ 2", str.tostring(bW) + " lãi / " + str.tostring(bB) + " hoà / " + str.tostring(bL) + " lỗ · " + str.tostring(bTot, "#.#") + "R", bTot >= 0 ? color.lime : color.red)
     cell(7, "Khung", timeframe.period == "15" ? "M15 ✓" : "Hãy chuyển sang M15", timeframe.period == "15" ? color.white : color.orange)

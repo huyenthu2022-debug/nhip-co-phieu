@@ -84,7 +84,7 @@
     if (live == null) return;
     if (d * (live - o.sl_now) <= 0) once(id + ":sl" + o.sl_now, `[Hệ 2] ${o.trailing ? "Chạm SL đã kéo theo lãi" : o.be_hit ? "Về giá vào (hoà vốn)" : "Chạm dừng lỗ"} ${fmt(o.sl_now)}`, `Lệnh ${o.side} từ ${fmt(o.entry)}`);
     else if (o.tp != null && past(o.tp)) once(id + ":tp", `[Hệ 2] Đạt tối đa ${fmt(o.tp)} (1:${o.tpr})`, `Lệnh ${o.side} từ ${fmt(o.entry)}`);
-    else if (past(o.trail)) once(id + ":trail", `[Hệ 2] Đạt 1:3 tại ${fmt(o.trail)}, bắt đầu kéo SL`, `Lệnh ${o.side} từ ${fmt(o.entry)}`);
+    else if (past(o.trail)) once(id + ":trail", `[Hệ 2] Đạt 1:4 tại ${fmt(o.trail)}, bắt đầu kéo SL`, `Lệnh ${o.side} từ ${fmt(o.entry)}`);
     else if (!o.be_hit && past(o.be)) once(id + ":be", `[Hệ 2] Đạt 1:1 tại ${fmt(o.be)}, dời SL về giá vào`, `Lệnh ${o.side} từ ${fmt(o.entry)}`);
   }
   function checkAlerts() {
@@ -229,12 +229,12 @@
     // Hệ 2: phá đỉnh/đáy 20 nến H1 theo H4 (giống bo_backtest trong engine)
     const bo = (() => {
       // Từ 01/12/2026: SL 1,5 ATR H1, chốt 12R. Lệnh vào từ 07h đến trước 10h giờ VN ngày 01/12 giữ cách cũ (2 ATR, 8R).
-      const OLD0 = 1796083200, NEW0 = 1796094000, prm = t => (t >= OLD0 && t < NEW0 ? [2, 8] : [1.5, 0]);  // 0 = không chốt cố định
+      const OLD0 = 1796083200, NEW0 = 1796094000, prm = t => (t >= OLD0 && t < NEW0 ? [2, 8] : [2.5, 0]);  // từ 01/12/2026 trưa: 2,5 ATR, tối đa 25 giá ở mức 3.600, kéo SL từ 4R  // 0 = không chốt cố định
       const nh = h1.c.length, a1 = atrA(h1), T4h = closedOn(h4, tr4, 14400, h1.t);
       const hi20 = i => Math.max(...h1.h.slice(i - 20, i)), lo20 = i => Math.min(...h1.l.slice(i - 20, i));
       // Lọc (từ 01/12/2026): EMA20 H1 cùng chiều so với EMA50 H1; bỏ nến H1 mở từ 19h thứ Sáu giờ VN.
-      const ok = (i, d) => { const t = h1.t[i]; if (t >= OLD0 && t < NEW0) return true; const v = new Date((t + 7 * 3600) * 1000);
-        return d * (a20[i] - a50[i]) > 0 && !(v.getUTCDay() === 5 && v.getUTCHours() >= 19); };
+      const ok = () => true;  // không lọc EMA (bỏ từ 01/12/2026)
+      const TS = 4;  // Hệ 2 kéo SL từ 4R
       const sd = h1.c.map((c, i) => { const d = i < 20 ? 0 : c > hi20(i) && T4h[i] === "Tăng" ? 1 : c < lo20(i) && T4h[i] === "Giảm" ? -1 : 0; return d && ok(i, d) ? d : 0; });
       // Tối đa 2 lệnh: lệnh mới chỉ vào khi mọi lệnh đang giữ đã dời SL về giá vào (giống bo_backtest trong engine).
       const MAXP = 2, tr = []; let P = [];
@@ -247,26 +247,29 @@
           else {
             p.mx = Math.max(p.mx, fav);
             if (fav >= RR.BE && d * (p.entry - p.slNow) > 0) { p.slNow = p.entry; p.t1 = true; }
-            if (p.mx >= RR.TRAIL) { const nsl = p.entry + d * (p.mx - RR.GAP) * p.risk; if (d * (nsl - p.slNow) > 0) p.slNow = nsl; }
+            if (p.mx >= TS) { const nsl = p.entry + d * (p.mx - RR.GAP) * p.risk; if (d * (nsl - p.slNow) > 0) p.slNow = nsl; }
           }
           if (res != null) { tr.push(p.t); return false; }
           return true;
         });
-        const free = P.length < MAXP && P.every(p => p.d * (p.slNow - p.entry) >= 0);
+        let free = P.length < MAXP && P.every(p => p.d * (p.slNow - p.entry) >= 0);
         if (free && sd[i] && a1[i] > 0) {
           const d = sd[i], e = h1.c[i], [k, tpr] = prm(h1.t[i]), old = h1.t[i] >= OLD0 && h1.t[i] < NEW0,
-            rk = old ? k * a1[i] : Math.min(k * a1[i], 25 * e / 3850);  // trần SL 25 giá ở mức 3.850
-          P.push({ d, side: d > 0 ? "MUA" : "BÁN", entry: e, risk: rk, sl: e - d * rk, slNow: e - d * rk, be: e + d * rk, trail: e + d * RR.TRAIL * rk, tp: tpr ? e + d * tpr * rk : null, tpr, t: h1.t[i], mx: 0, t1: false });
+            rk = old ? k * a1[i] : Math.min(k * a1[i], 25 * e / 3600);  // trần SL 25 giá ở mức 3.600
+          // lệnh nhồi an toàn: cùng chiều lệnh đầu, SL không vượt qua giá vào lệnh đầu
+          if (P.length) free = d === P[0].d && d * ((e - d * rk) - P[0].entry) >= 0;
+          if (free)
+          P.push({ d, side: d > 0 ? "MUA" : "BÁN", entry: e, risk: rk, sl: e - d * rk, slNow: e - d * rk, be: e + d * rk, trail: e + d * TS * rk, tp: tpr ? e + d * tpr * rk : null, tpr, t: h1.t[i], mx: 0, t1: false });
         }
       }
       const li = nh - 1, t4b = T4h[li];
       const opens = P.map(p => ({ side: p.side, entry: r2j(p.entry), sl: r2j(p.sl), be: r2j(p.be), trail: r2j(p.trail), tp: p.tp == null ? null : r2j(p.tp), tpr: p.tpr, t_in: isoVN(p.t),
-        be_hit: p.t1, trailing: p.mx >= RR.TRAIL, sl_now: r2j(p.slNow), id: `BO-${p.side}-${p.t}` }));
+        be_hit: p.t1, trailing: p.mx >= TS, sl_now: r2j(p.slNow), id: `BO-${p.side}-${p.t}` }));
       const open = opens[0] || null, pl = P[P.length - 1];
       const hiN = Math.max(...h1.h.slice(li - 19, li + 1)), loN = Math.min(...h1.l.slice(li - 19, li + 1));
-      const status = open ? `Đang giữ ${opens.map(o => `lệnh ${o.side} từ ${o.entry}`).join(" và ")}.` + (opens.length < MAXP ? (opens.every(o => o.be_hit) ? " Có thể vào thêm 1 lệnh cùng chiều khi có tín hiệu mới." : " Lệnh thứ 2 chỉ vào khi lệnh này đã dời SL về giá vào.") : "") : t4b === "Tăng" ? `H4 tăng: chờ nến H1 đóng cửa trên đỉnh 20 nến ${r2j(hiN)} để MUA (cần EMA20 H1 trên EMA50).`
-        : t4b === "Giảm" ? `H4 giảm: chờ nến H1 đóng cửa dưới đáy 20 nến ${r2j(loN)} để BÁN (cần EMA20 H1 dưới EMA50).` : "H4 đi ngang: đứng ngoài.";
-      return { status, trend: t4b, open, opens, fresh: pl && pl.t >= h1.t[Math.max(li - 1, 0)] ? opens[opens.length - 1] : null, sigs: sd.map((x, i) => (x ? h1.t[i] : 0)).filter(Boolean), trades: tr, risk_now: r2j(Math.min(1.5 * a1[li], 25 * h1.c[li] / 3850)) };
+      const status = open ? `Đang giữ ${opens.map(o => `lệnh ${o.side} từ ${o.entry}`).join(" và ")}.` + (opens.length < MAXP ? (opens.every(o => o.be_hit) ? " Có thể nhồi thêm 1 lệnh cùng chiều nếu tín hiệu mới có SL không vượt qua giá vào lệnh này." : " Lệnh nhồi chỉ vào khi lệnh này đã dời SL về giá vào.") : "") : t4b === "Tăng" ? `H4 tăng: chờ nến H1 đóng cửa trên đỉnh 20 nến ${r2j(hiN)} để MUA.`
+        : t4b === "Giảm" ? `H4 giảm: chờ nến H1 đóng cửa dưới đáy 20 nến ${r2j(loN)} để BÁN.` : "H4 đi ngang: đứng ngoài.";
+      return { status, trend: t4b, open, opens, fresh: pl && pl.t >= h1.t[Math.max(li - 1, 0)] ? opens[opens.length - 1] : null, sigs: sd.map((x, i) => (x ? h1.t[i] : 0)).filter(Boolean), trades: tr, risk_now: r2j(Math.min(2.5 * a1[li], 25 * h1.c[li] / 3600)) };
     })();
     const t4 = tr4[h4.c.length - 1], z1 = zone[h1.c.length - 1];
     const m15 = m.c[last] > m20[last] && m20[last] > m50[last] ? "Tăng" : m.c[last] < m20[last] && m20[last] < m50[last] ? "Giảm" : "Đi ngang";
@@ -350,7 +353,7 @@
     const opens = b.opens || (b.open ? [b.open] : []), p = live ?? G.price;
     if (!opens.length) {
       el.innerHTML = `<div class="label">Hệ 2 · Trạng thái</div><div class="side" style="color:var(--muted)">Chờ tín hiệu</div>
-        <p><b>${b.status}</b></p><p class="sub">Dừng lỗ hiện tại sẽ khoảng ${fmt(b.risk_now)} giá (1,5 ATR H1, tối đa ~25 giá). Vào lệnh ngay khi nến H1 đóng cửa phá vỡ.</p>`;
+        <p><b>${b.status}</b></p><p class="sub">Dừng lỗ hiện tại sẽ khoảng ${fmt(b.risk_now)} giá (2,5 ATR H1, tối đa 25 giá). Vào lệnh ngay khi nến H1 đóng cửa phá vỡ.</p>`;
     } else {
       el.innerHTML = opens.map((o, n) => {
       const d = o.side === "MUA" ? 1 : -1, risk = Math.abs(o.entry - o.sl), rNow = d * (p - o.entry) / risk;
@@ -361,7 +364,7 @@
           ${row("Giá vào", o.entry, "")}
           ${row(o.trailing ? "Dừng lỗ (đang kéo theo lãi)" : o.be_hit ? "Dừng lỗ (đã về giá vào)" : "Dừng lỗ", o.sl_now, `−${fmt(risk)}`, "down")}
           ${row(`Dời SL hoà vốn${o.be_hit ? " ✓" : ""}`, o.be, "1:1", "")}
-          ${row(`Bắt đầu kéo SL${o.trailing ? " ✓" : ""}`, o.trail, "1:3", "up")}
+          ${row(`Bắt đầu kéo SL${o.trailing ? " ✓" : ""}`, o.trail, "1:4", "up")}
           ${o.tp != null ? row("Chốt tối đa", o.tp, `1:${o.tpr}`, "up") : ""}
         </div>
         ${ladder(o, p)}
@@ -382,7 +385,7 @@
     }</tbody>`;
   }
   function ladder(t, p) {
-    const far = t.tp != null ? t.tp : t.entry + (t.trail - t.entry) * 5 / 3;  // không có TP: thang tới mốc 5R
+    const far = t.tp != null ? t.tp : t.entry + (t.trail - t.entry) * 1.5;  // không có TP: thang tới 1,5 lần mốc kéo SL
     const lo = Math.min(t.sl, far), hi = Math.max(t.sl, far), span = hi - lo || 1;
     const pos = v => Math.max(0, Math.min(100, (v - lo) / span * 100));
     const buy = t.side === "MUA", e = pos(t.entry);
