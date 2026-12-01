@@ -13,7 +13,7 @@
 //   SL sau râu nến quét + 0,1 ATR, tối thiểu 10 giá, bỏ tín hiệu nếu cần hơn 15 giá.
 //   Tới 1:1 dời SL về giá vào; từ 1:3 kéo SL luôn cách mức lãi cao nhất 1,5R; chốt hết ở 1:8.
 // Mặc định chỉ chạy Hệ 2; bật lại Hệ 1 bằng ô "Hệ 1: quét thanh khoản M15" trong cài đặt.
-// Hệ 2 (song song): phá đỉnh/đáy 20 nến H1 theo H4, vào ngay, SL 2 ATR H1, cùng cách dời SL/kéo SL/chốt tối đa.
+// Hệ 2 (song song): phá đỉnh/đáy 20 nến H1 theo H4, vào ngay, SL 1,5 ATR H1, cùng cách dời SL/kéo SL, không chốt cố định.
 // Tín hiệu tham khảo, không phải lời khuyên đầu tư.
 indicator("Nhịp Vàng · H4 xu hướng · H1 vùng · M15 quét thanh khoản", shorttitle = "Nhịp Vàng", overlay = true, max_labels_count = 500, max_boxes_count = 500, max_lines_count = 500)
 
@@ -328,16 +328,24 @@ alertcondition(opened and pos == 1, "Nhịp Vàng MUA", "XAUUSD MUA ngay sau khi
 alertcondition(opened and pos == -1, "Nhịp Vàng BÁN", "XAUUSD BÁN ngay sau khi quét thanh khoản")
 
 // ---------- Hệ 2: phá đỉnh/đáy 20 nến H1 theo xu hướng H4 (chạy song song, dùng chung cảnh báo) ----------
-// Nến H1 đóng cửa trên đỉnh 20 nến H1 trước đó khi H4 tăng: MUA ngay (BÁN ngược lại). SL 2 ATR H1.
-// Tới 1:1 dời SL về giá vào; từ 1:3 kéo SL cách mức lãi cao nhất 1,5R; chốt hết ở 1:8.
+// Nến H1 đóng cửa trên đỉnh 20 nến H1 trước đó khi H4 tăng: MUA ngay (BÁN ngược lại). SL 1,5 ATR H1.
+// Tới 1:1 dời SL về giá vào; từ 1:3 kéo SL cách mức lãi cao nhất 1,5R; không chốt cố định, giữ tới khi SL bị chạm.
+// Lọc: EMA20 H1 cùng chiều với EMA50 H1, bỏ tín hiệu tối thứ Sáu từ 19h giờ VN.
 useBo   = input.bool(true, "Hệ 2: phá đỉnh/đáy 20 nến H1 theo H4")
-boAtrK  = input.float(2.0, "Hệ 2: dừng lỗ (số ATR H1)", minval = 0.5, step = 0.5)
+boAtrK  = input.float(1.5, "Hệ 2: dừng lỗ (số ATR H1)", minval = 0.5, step = 0.25)
+boTpR   = input.float(0.0, "Hệ 2: chốt tối đa (R), 0 = không chốt, kéo SL tới khi chạm", minval = 0, step = 0.5)
+boMaxSl = input.float(25.0, "Hệ 2: dừng lỗ tối đa (giá, ở mức vàng 3.850)", minval = 5, step = 1)
 boBars() =>
     hi20 = ta.highest(high, 20)[1]
     lo20 = ta.lowest(low, 20)[1]
     a = ta.atr(14)
-    [close[1], hi20[1], lo20[1], a[1], time[1]]
-[hC, hHi, hLo, hAtr, hT] = request.security(syminfo.tickerid, "60", boBars(), lookahead = barmerge.lookahead_on)
+    e20 = ta.ema(close, 20)
+    e50 = ta.ema(close, 50)
+    [close[1], hi20[1], lo20[1], a[1], time[1], e20[1] - e50[1]]
+[hC, hHi, hLo, hAtr, hT, hEd] = request.security(syminfo.tickerid, "60", boBars(), lookahead = barmerge.lookahead_on)
+// Lọc chất lượng: EMA20 H1 cùng chiều lệnh so với EMA50 H1; bỏ nến H1 mở từ 19h thứ Sáu giờ VN
+boFilt  = input.bool(true, "Hệ 2: lọc EMA20/EMA50 H1 và bỏ tối thứ Sáu")
+boFri   = dayofweek(hT, "Asia/Ho_Chi_Minh") == dayofweek.friday and hour(hT, "Asia/Ho_Chi_Minh") >= 19
 newH1 = hT != hT[1]
 
 var int   bPos  = 0
@@ -368,21 +376,22 @@ var label t2Be = na
 
 bool bOpened = false
 if useBo and bPos == 0 and newH1 and not na(hHi)
-    bDir = hC > hHi and h4 == 1 ? 1 : hC < hLo and h4 == -1 ? -1 : 0
+    bDir0 = hC > hHi and h4 == 1 ? 1 : hC < hLo and h4 == -1 ? -1 : 0
+    bDir = boFilt and (bDir0 * hEd <= 0 or boFri) ? 0 : bDir0
     if bDir != 0
         bPos  := bDir
         bE    := hC
-        bRisk := boAtrK * hAtr
+        bRisk := math.min(boAtrK * hAtr, boMaxSl * hC / 3850)
         bSl   := bE - bPos * bRisk
         bSl0  := bSl
         bBe   := bE + bPos * beR * bRisk
         bTr   := bE + bPos * trailAt * bRisk
-        bTp   := bE + bPos * tpR * bRisk
+        bTp   := boTpR > 0 ? bE + bPos * boTpR * bRisk : na
         bMx   := 0.0
         bT1   := false
         bTrailOn := false
         bOpened := true
-        alert("XAUUSD [Hệ 2 · phá " + (bPos == 1 ? "đỉnh" : "đáy") + " 20 nến H1] " + sideTxt(bPos) + " NGAY " + f(bE) + " | SL " + f(bSl) + " | Hoà vốn tại " + f(bBe) + " | Kéo SL từ " + f(bTr) + " | Tối đa " + f(bTp), alert.freq_once_per_bar)
+        alert("XAUUSD [Hệ 2 · phá " + (bPos == 1 ? "đỉnh" : "đáy") + " 20 nến H1] " + sideTxt(bPos) + " NGAY " + f(bE) + " | SL " + f(bSl) + " | Hoà vốn tại " + f(bBe) + " | Kéo SL từ " + f(bTr) + " | " + (boTpR > 0 ? "Tối đa " + f(bTp) : "Không TP, kéo SL theo giá"), alert.freq_once_per_bar)
         // Vẽ vùng lệnh: ĐỎ = từ giá vào tới dừng lỗ, XANH = từ giá vào tới mốc kéo SL 1:3
         z2Sl := box.new(bar_index, math.max(bE, bSl), bar_index + 1, math.min(bE, bSl), border_color = cDn, bgcolor = color.new(cDn, 75))
         z2Tp := box.new(bar_index, math.max(bE, bTr), bar_index + 1, math.min(bE, bTr), border_color = cUp, bgcolor = color.new(cUp, 75))
@@ -402,9 +411,9 @@ if bPos != 0
     if bPos == 1 ? low <= bSl : high >= bSl
         bExit := bPos * (bSl - bE) / bRisk
         bWhy := bExit < 0 ? "Chạm dừng lỗ" : bExit == 0 ? "Về giá vào (hoà vốn)" : "Chạm SL đã kéo theo lãi"
-    else if bFav >= tpR
-        bExit := tpR
-        bWhy := "Đạt tối đa 1:" + str.tostring(tpR)
+    else if boTpR > 0 and bFav >= boTpR
+        bExit := boTpR
+        bWhy := "Đạt tối đa 1:" + str.tostring(boTpR)
     else
         bMx := math.max(bMx, bFav)
         if bFav >= beR and bPos * (bE - bSl) > 0
@@ -454,7 +463,7 @@ if bPos != 0
     label.set_xy(t2Tr, x2, bTr)
     label.set_text(t2Tr, (bTrailOn ? "ĐÃ ĐẠT 1:3 ✓ đang kéo SL" : "MỐC KÉO SL 1:3  " + f(bTr) + "   +" + f(math.abs(bTr - bE))))
     label.set_xy(t2Mx, x2, bTp)
-    label.set_text(t2Mx, "CHỐT TỐI ĐA (TP) 1:" + str.tostring(tpR) + "  " + f(bTp))
+    label.set_text(t2Mx, boTpR > 0 ? "CHỐT TỐI ĐA (TP) 1:" + str.tostring(boTpR) + "  " + f(bTp) : "")
     label.set_xy(t2En, x2, bE)
     label.set_text(t2En, "HỆ 2 " + sideTxt(bPos) + " tại " + f(bE))
     label.set_xy(t2Be, x2, bBe)
@@ -476,7 +485,7 @@ if showTable and barstate.islast
     cell(2, "Dừng lỗ (SL)", bPos == 0 ? "–" : f(bSl) + (bTrailOn ? " (đang kéo)" : bT1 ? " (ở giá vào)" : ""), cDn)
     cell(3, "Hoà vốn khi tới", bPos == 0 ? "–" : f(bBe) + (bT1 ? " ✓" : " (1:1)"), color.white)
     cell(4, "Kéo SL từ", bPos == 0 ? "–" : f(bTr) + (bTrailOn ? " ✓" : " (1:3)"), cUp)
-    cell(5, "Chốt tối đa (TP)", bPos == 0 ? "–" : f(bTp) + " (1:" + str.tostring(tpR) + ")", cUp)
+    cell(5, "Chốt tối đa (TP)", bPos == 0 ? "–" : boTpR > 0 ? f(bTp) + " (1:" + str.tostring(boTpR) + ")" : "Không TP, kéo SL theo giá", cUp)
     cell(6, "Kết quả Hệ 2", str.tostring(bW) + " lãi / " + str.tostring(bB) + " hoà / " + str.tostring(bL) + " lỗ · " + str.tostring(bTot, "#.#") + "R", bTot >= 0 ? color.lime : color.red)
     cell(7, "Khung", timeframe.period == "15" ? "M15 ✓" : "Hãy chuyển sang M15", timeframe.period == "15" ? color.white : color.orange)
     if useQ

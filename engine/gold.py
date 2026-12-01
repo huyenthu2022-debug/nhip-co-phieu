@@ -114,7 +114,29 @@ def shift_to_spot(df, spot):
     return df, basis
 
 
+def oanda(granularity, count=5000):
+    """Nến XAU_USD giá BID của OANDA (giống chart OANDA:XAUUSD trên TradingView). Cần secret OANDA_TOKEN
+    (token API của tài khoản demo/practice miễn phí; đặt OANDA_ENV=live nếu là tài khoản thật)."""
+    host = "api-fxtrade.oanda.com" if os.environ.get("OANDA_ENV", "").lower() == "live" else "api-fxpractice.oanda.com"
+    url = f"https://{host}/v3/instruments/XAU_USD/candles?granularity={granularity}&count={count}&price=B"
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {os.environ['OANDA_TOKEN'].strip()}",
+                                               "Accept-Datetime-Format": "UNIX"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        k = json.loads(r.read().decode())["candles"]
+    df = pd.DataFrame([[float(c["bid"][x]) for x in "ohlc"] + [float(c.get("volume", 0))] for c in k],
+                      columns=["open", "high", "low", "close", "volume"],
+                      index=pd.to_datetime([float(c["time"]) for c in k], unit="s", utc=True))
+    return df[~df.index.duplicated(keep="last")].sort_index()
+
+
 def fetch_real():
+    if os.environ.get("OANDA_TOKEN", "").strip():
+        try:
+            h1, m15 = oanda("H1"), oanda("M15")
+            last = float(m15["close"].iloc[-1])
+            return h1, m15, {"source": "OANDA XAU_USD (giá bid, như chart OANDA)", "spot_source": "OANDA", "spot": last, "basis": 0.0}
+        except Exception as e:
+            print(f"OANDA lỗi: {e}, dùng nguồn dự phòng", file=sys.stderr)
     spot, spot_src = spot_price()
     try:
         h1, m15, src = yahoo("1h", "730d"), yahoo("15m", "60d"), "COMEX GC=F (Yahoo), dời theo giá giao ngay"
@@ -297,16 +319,41 @@ def backtest(m15, side, lvl, kind, risk, start=200):
 
 # ---------- Hệ 2: phá đỉnh/đáy 20 nến H1 theo xu hướng H4 ----------
 # Nến H1 đóng cửa trên đỉnh cao nhất 20 nến H1 trước đó khi H4 tăng: MUA ngay giá đóng cửa (BÁN ngược lại).
-# Dừng lỗ 2 ATR H1; tới 1R dời SL về giá vào; từ 3R kéo SL cách mức lãi cao nhất 1,5R; chốt hết ở 8R.
-# Đứng thứ nhất trong lần so 12 phương pháp (2 năm PAXG: 167 lệnh, +0,69R sau phí, hệ số 2,54; 2 năm GC=F: +78R).
-BO_LOOK, BO_ATR = 20, 2.0
+# Dừng lỗ 1,5 ATR H1 (tối đa 25 giá); tới 1R dời SL về giá vào; từ 3R kéo SL cách mức lãi cao nhất 1,5R, không chốt cố định.
+# Backtest 2 năm M15 sau phí, có trần SL và bộ lọc: 192 lệnh, +129R, hệ số 2,66, sụt tối đa 7,2R (chốt 12R: +124R, 2,59).
+# Từ 01/12/2026 (trước đó 2 ATR, chốt 8R). Backtest 2 năm M15 sau phí: 206 lệnh, +119R, hệ số 2,33, sụt tối đa 10,3R,
+# dừng lỗ trung vị ~19 giá (cách cũ: 161 lệnh, +112R, hệ số 2,59, sụt 7,1R, dừng lỗ ~25 giá).
+BO_LOOK, BO_ATR, BO_TP_R = 20, 1.5, None  # không chốt cố định: SL kéo theo giá tới khi bị chạm
+BO_MAX_RISK = 25.0  # trần dừng lỗ 25 giá ở mức vàng 3.850 (co giãn theo giá): 192 lệnh, +124R, hệ số 2,59, sụt 7,2R
+# Lệnh đã mở theo cách cũ trước khi đổi thì vẫn quản lý theo cách cũ cho tới khi đóng.
+BO_V2_FROM = pd.Timestamp("2026-12-01 03:00", tz="UTC")
+BO_OLD_ATR, BO_OLD_TP_R, BO_OLD_FROM = 2.0, 8.0, pd.Timestamp("2026-12-01 00:00", tz="UTC")
+
+
+def bo_params(t):
+    """(số ATR, chốt tối đa R) cho lệnh vào lúc t."""
+    return (BO_OLD_ATR, BO_OLD_TP_R) if BO_OLD_FROM <= t < BO_V2_FROM else (BO_ATR, BO_TP_R)
+
+
+def bo_filter(h1, side):
+    """Lọc chất lượng (từ 01/12/2026): EMA20 H1 cùng chiều lệnh so với EMA50 H1; bỏ nến H1 mở từ 19h thứ Sáu giờ VN.
+    Backtest 2 năm M15 sau phí: 182 lệnh, +119R, hệ số 2,54, sụt tối đa 7,2R (chưa lọc: 206 lệnh, +119R, 2,33, 10,3R)."""
+    vn = h1.index + pd.Timedelta(hours=7)
+    ema_ok = side * (h1["ema20"] - h1["ema50"]).to_numpy() > 0
+    fri = (h1.index.dayofweek == 4) & (vn.hour >= 19)
+    old = (h1.index >= BO_OLD_FROM) & (h1.index < BO_V2_FROM)  # lệnh mở trước khi đổi: giữ nguyên
+    return np.where(old | (ema_ok & ~fri), side, 0)
 
 
 def bo_setups(h1, h4tr_h1):
     dhi = h1["high"].rolling(BO_LOOK).max().shift(1)
     dlo = h1["low"].rolling(BO_LOOK).min().shift(1)
     side = np.where((h1["close"] > dhi) & (h4tr_h1 == "Tăng"), 1, np.where((h1["close"] < dlo) & (h4tr_h1 == "Giảm"), -1, 0))
-    return side, (BO_ATR * h1["atr"]).to_numpy(), dhi, dlo
+    side = bo_filter(h1, side)
+    k = np.array([bo_params(t)[0] for t in h1.index])
+    old = (h1.index >= BO_OLD_FROM) & (h1.index < BO_V2_FROM)
+    cap = np.where(old, np.inf, BO_MAX_RISK * h1["close"].to_numpy() / REF_PRICE)
+    return side, np.minimum(k * h1["atr"].to_numpy(), cap), dhi, dlo
 
 
 def bo_backtest(h1, side, risk, start=500):
@@ -322,8 +369,8 @@ def bo_backtest(h1, side, risk, start=500):
             if (lo[i] <= pos["sl"]) if d == 1 else (hi[i] >= pos["sl"]):
                 r = d * (pos["sl"] - pos["entry"]) / pos["risk"]
                 res = r, ("Dừng lỗ" if r < 0 else "Hoà vốn" if r == 0 else "Chạm SL đã kéo theo lãi"), pos["sl"]
-            elif fav >= TP_R:
-                res = TP_R, f"Đạt tối đa 1:{TP_R:g}", pos["tp"]
+            elif pos["tpr"] and fav >= pos["tpr"]:
+                res = pos["tpr"], f"Đạt tối đa 1:{pos['tpr']:g}", pos["tp"]
             else:
                 pos["mx"] = max(pos["mx"], fav)
                 if fav >= BE_R and d * (pos["entry"] - pos["sl"]) > 0:
@@ -333,15 +380,15 @@ def bo_backtest(h1, side, risk, start=500):
                     if d * (nsl - pos["sl"]) > 0:
                         pos["sl"] = nsl
             if res:
-                trades.append({**{k: pos[k] for k in ("side", "entry", "be", "trail", "tp", "t_in")}, "sl": pos["sl0"],
+                trades.append({**{k: pos[k] for k in ("side", "entry", "be", "trail", "tp", "tpr", "t_in")}, "sl": pos["sl0"],
                                "t_out": t[i], "exit": float(res[2]), "r": round(float(res[0]), 2) + 0.0, "reason": res[1]})
                 pos = None
             continue
         if side[i] and np.isfinite(risk[i]) and risk[i] > 0:
             d, e, rk = int(side[i]), float(cl[i]), float(risk[i])
             pos = {"d": d, "side": "MUA" if d == 1 else "BÁN", "entry": e, "risk": rk, "sl": e - d * rk, "sl0": e - d * rk,
-                   "be": e + d * BE_R * rk, "trail": e + d * TRAIL_START * rk, "tp": e + d * TP_R * rk,
-                   "t_in": t[i], "mx": 0.0, "t1": False}
+                   "be": e + d * BE_R * rk, "trail": e + d * TRAIL_START * rk, "tp": e + d * bo_params(t[i])[1] * rk if bo_params(t[i])[1] else None,
+                   "tpr": bo_params(t[i])[1], "t_in": t[i], "mx": 0.0, "t1": False}
     return trades, pos
 
 
@@ -362,14 +409,14 @@ def bo_build(h1, h4tr_all, now):
     if open_pos:
         status = f"Đang giữ lệnh {open_pos['side']} từ {open_pos['entry']}."
     elif t4 == "Tăng":
-        status = f"H4 tăng: chờ nến H1 đóng cửa trên đỉnh 20 nến {r2(h1['high'].iloc[i_h - BO_LOOK + 1:i_h + 1].max())} để MUA."
+        status = f"H4 tăng: chờ nến H1 đóng cửa trên đỉnh 20 nến {r2(h1['high'].iloc[i_h - BO_LOOK + 1:i_h + 1].max())} để MUA (cần EMA20 H1 trên EMA50)."
     elif t4 == "Giảm":
-        status = f"H4 giảm: chờ nến H1 đóng cửa dưới đáy 20 nến {r2(h1['low'].iloc[i_h - BO_LOOK + 1:i_h + 1].min())} để BÁN."
+        status = f"H4 giảm: chờ nến H1 đóng cửa dưới đáy 20 nến {r2(h1['low'].iloc[i_h - BO_LOOK + 1:i_h + 1].min())} để BÁN (cần EMA20 H1 dưới EMA50)."
     else:
         status = "H4 đi ngang: đứng ngoài."
     return {"name": "Phá đỉnh/đáy 20 nến H1 theo H4", "status": status, "trend": t4, "open": open_pos, "fresh": fresh,
             "stats": stats(trades), "trades": [trade_out(x) for x in trades[-30:]][::-1],
-            "atr_h1": r2(last["atr"]), "risk_now": r2(BO_ATR * last["atr"])}
+            "atr_h1": r2(last["atr"]), "risk_now": r2(min(BO_ATR * last["atr"], BO_MAX_RISK * last["close"] / REF_PRICE)), "atr_k": BO_ATR, "tp_r": BO_TP_R}
 
 
 def stats(trades):
@@ -409,6 +456,8 @@ def trade_out(x):
     if x.get("trail") is not None:
         o["trail"] = r2(x["trail"])
     o.update(side=x["side"], t_in=iso(x["t_in"]))
+    if x.get("tpr") is not None:
+        o["tpr"] = x["tpr"]
     if x.get("t_sig") is not None:
         o["t_sig"] = iso(x["t_sig"])
     if x.get("liq") is not None:
@@ -549,8 +598,9 @@ def telegram(data, prev):
                      f"Dừng lỗ: {bf['sl']} (giá vào {sg}{rk:.1f})\n"
                      f"1:1 dời SL về giá vào: {bf['be']} (giá vào {tg}{rk:.1f})\n"
                      f"1:{TRAIL_START:g} bắt đầu kéo SL: {bf['trail']} (giá vào {tg}{TRAIL_START * rk:.1f})\n"
-                     f"Chốt tối đa 1:{TP_R:g}: {bf['tp']} (giá vào {tg}{TP_R * rk:.1f})\n"
-                     f"Giá có thể lệch vài giá so với sàn của bạn: đặt theo khoảng cách trong ngoặc tính từ giá bạn khớp.\n"
+                     + (f"Chốt tối đa 1:{bf['tpr']:g}: {bf['tp']} (giá vào {tg}{bf['tpr'] * rk:.1f})\n" if bf.get("tpr") else
+                        f"Không đặt TP: giữ lệnh, kéo SL theo giá (cách mức lãi cao nhất {TRAIL_GAP:g}R) tới khi bị chạm.\n")
+                     + f"Giá có thể lệch vài giá so với sàn của bạn: đặt theo khoảng cách trong ngoặc tính từ giá bạn khớp.\n"
                      f"Không phải khuyến nghị đầu tư."))
     bo_open = b.get("open")
     if bo_open:  # lệnh Hệ 2 đang chạy: báo khi tới vùng an toàn (dời SL hoà vốn) và mỗi lần SL được kéo lên khoá thêm lãi
@@ -563,7 +613,7 @@ def telegram(data, prev):
         step = int(math.floor(locked + 1e-9))
         if bo_open.get("trailing") and step >= 1 and f"{oid}-lock{step}" not in sent:
             msgs.append((f"{oid}-lock{step}", f"💰 [Hệ 2] XAUUSD {bo_open['side']} {bo_open['entry']}: KÉO SL LÊN {bo_open['sl_now']}\n"
-                         f"SL mới đã khoá lãi khoảng +{locked:.1f}R ({abs(bo_open['sl_now'] - bo_open['entry']):.1f} giá). Chốt tối đa {bo_open['tp']}."))
+                         f"SL mới đã khoá lãi khoảng +{locked:.1f}R ({abs(bo_open['sl_now'] - bo_open['entry']):.1f} giá). " + (f"Chốt tối đa {bo_open['tp']}." if bo_open.get("tp") else "Không có TP, tiếp tục kéo SL theo giá.")))
     for t in b.get("trades", [])[:3]:
         key = f"x-bo-{t['side']}-{t['t_in']}"
         pb = ((prev or {}).get("bo") or {}).get("open")

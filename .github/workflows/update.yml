@@ -34,6 +34,9 @@ jobs:
         run: python engine/build.py
       - name: Tín hiệu vàng XAUUSD
         continue-on-error: true
+        env:
+          OANDA_TOKEN: ${{ secrets.OANDA_TOKEN }}
+          OANDA_ENV: ${{ secrets.OANDA_ENV }}
         # báo lệnh do workflow "Báo lệnh vàng" (gold-alerts.yml) gửi; bước này chỉ tính dữ liệu cho trang web
         run: python engine/gold.py
       - name: Lưu bản dữ liệu vào nhánh data
