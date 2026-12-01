@@ -553,14 +553,11 @@ if array.size(bps) > 0
         label.set_text(q.tBe, q.t1 ? "Đã đạt 1:1 ✓" : "Tới đây (1:1) dời SL về giá vào  " + f(q.be))
         if q.t1
             line.set_color(q.lBe, color.new(cUp, 30))
-plotshape(bOpened and bOpenDir == 1, "Hệ 2 MUA", shape.labelup, location.belowbar, cUp, text = "MUA", textcolor = color.white, size = size.small)
-plotshape(bOpened and bOpenDir == -1, "Hệ 2 BÁN", shape.labeldown, location.abovebar, cDn, text = "BÁN", textcolor = color.white, size = size.small)
-// Tô nổi bật nến vào lệnh: MUA vàng chanh, BÁN tím hồng; nến phá vỡ có lệnh chờ tô cam
+// Chỉ tô màu nến vào lệnh: MUA vàng chanh, BÁN tím hồng; nến phá vỡ có lệnh chờ tô cam
 cHlBuy  = input.color(#c6ff00, "Hệ 2: màu nến vào MUA")
 cHlSell = input.color(#ff3df2, "Hệ 2: màu nến vào BÁN")
 cHlPend = input.color(#ff9800, "Hệ 2: màu nến có lệnh chờ")
 barcolor(bOpened ? (bOpenDir == 1 ? cHlBuy : cHlSell) : bPendNew != 0 ? cHlPend : na, title = "Hệ 2: nến vào lệnh")
-bgcolor(bOpened ? color.new(bOpenDir == 1 ? cHlBuy : cHlSell, 75) : bPendNew != 0 ? color.new(cHlPend, 80) : na, title = "Hệ 2: nền nến vào lệnh")
 alertcondition(bOpened and bOpenDir == 1, "Hệ 2 MUA", "XAUUSD Hệ 2 MUA (vào ngay hoặc khớp lệnh chờ)")
 alertcondition(bOpened and bOpenDir == -1, "Hệ 2 BÁN", "XAUUSD Hệ 2 BÁN (vào ngay hoặc khớp lệnh chờ)")
 
