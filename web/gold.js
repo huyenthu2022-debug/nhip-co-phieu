@@ -78,10 +78,10 @@
     const b = G.bo, o = b && b.open;
     if (!o) return;
     const id = o.id, d = o.side === "MUA" ? 1 : -1, past = p => live != null && d * (live - p) >= 0;
-    once("bo:" + id, `[Hệ 2] ${o.side} ${fmt(o.entry)} (phá ${d > 0 ? "đỉnh" : "đáy"} 20 nến H1)`, `Dừng lỗ ${fmt(o.sl_now)} · hoà vốn khi tới ${fmt(o.be)} · kéo SL từ ${fmt(o.trail)} · tối đa ${fmt(o.tp)}`);
+    once("bo:" + id, `[Hệ 2] ${o.side} ${fmt(o.entry)} (phá ${d > 0 ? "đỉnh" : "đáy"} 20 nến H1)`, `Dừng lỗ ${fmt(o.sl_now)} · hoà vốn khi tới ${fmt(o.be)} · kéo SL từ ${fmt(o.trail)}${o.tp != null ? " · tối đa " + fmt(o.tp) : " · không đặt TP"}`);
     if (live == null) return;
     if (d * (live - o.sl_now) <= 0) once(id + ":sl" + o.sl_now, `[Hệ 2] ${o.trailing ? "Chạm SL đã kéo theo lãi" : o.be_hit ? "Về giá vào (hoà vốn)" : "Chạm dừng lỗ"} ${fmt(o.sl_now)}`, `Lệnh ${o.side} từ ${fmt(o.entry)}`);
-    else if (past(o.tp)) once(id + ":tp", `[Hệ 2] Đạt tối đa ${fmt(o.tp)} (1:${o.tpr || 12})`, `Lệnh ${o.side} từ ${fmt(o.entry)}`);
+    else if (o.tp != null && past(o.tp)) once(id + ":tp", `[Hệ 2] Đạt tối đa ${fmt(o.tp)} (1:${o.tpr})`, `Lệnh ${o.side} từ ${fmt(o.entry)}`);
     else if (past(o.trail)) once(id + ":trail", `[Hệ 2] Đạt 1:3 tại ${fmt(o.trail)}, bắt đầu kéo SL`, `Lệnh ${o.side} từ ${fmt(o.entry)}`);
     else if (!o.be_hit && past(o.be)) once(id + ":be", `[Hệ 2] Đạt 1:1 tại ${fmt(o.be)}, dời SL về giá vào`, `Lệnh ${o.side} từ ${fmt(o.entry)}`);
   }
@@ -227,7 +227,7 @@
     // Hệ 2: phá đỉnh/đáy 20 nến H1 theo H4 (giống bo_backtest trong engine)
     const bo = (() => {
       // Từ 01/12/2026: SL 1,5 ATR H1, chốt 12R. Lệnh vào từ 07h đến trước 10h giờ VN ngày 01/12 giữ cách cũ (2 ATR, 8R).
-      const OLD0 = 1796083200, NEW0 = 1796094000, prm = t => (t >= OLD0 && t < NEW0 ? [2, 8] : [1.5, 12]);
+      const OLD0 = 1796083200, NEW0 = 1796094000, prm = t => (t >= OLD0 && t < NEW0 ? [2, 8] : [1.5, 0]);  // 0 = không chốt cố định
       const nh = h1.c.length, a1 = atrA(h1), T4h = closedOn(h4, tr4, 14400, h1.t);
       const hi20 = i => Math.max(...h1.h.slice(i - 20, i)), lo20 = i => Math.min(...h1.l.slice(i - 20, i));
       // Lọc (từ 01/12/2026): EMA20 H1 cùng chiều so với EMA50 H1; bỏ nến H1 mở từ 19h thứ Sáu giờ VN.
@@ -240,7 +240,7 @@
           const d = p.d, fav = d * ((d > 0 ? h1.h[i] : h1.l[i]) - p.entry) / p.risk;
           let res = null;
           if (d > 0 ? h1.l[i] <= p.slNow : h1.h[i] >= p.slNow) res = d * (p.slNow - p.entry) / p.risk;
-          else if (fav >= p.tpr) res = p.tpr;
+          else if (p.tpr && fav >= p.tpr) res = p.tpr;
           else {
             p.mx = Math.max(p.mx, fav);
             if (fav >= RR.BE && d * (p.entry - p.slNow) > 0) { p.slNow = p.entry; p.t1 = true; }
@@ -252,11 +252,11 @@
         if (sd[i] && a1[i] > 0) {
           const d = sd[i], e = h1.c[i], [k, tpr] = prm(h1.t[i]), old = h1.t[i] >= OLD0 && h1.t[i] < NEW0,
             rk = old ? k * a1[i] : Math.min(k * a1[i], 25 * e / 3850);  // trần SL 25 giá ở mức 3.850
-          p = { d, side: d > 0 ? "MUA" : "BÁN", entry: e, risk: rk, sl: e - d * rk, slNow: e - d * rk, be: e + d * rk, trail: e + d * RR.TRAIL * rk, tp: e + d * tpr * rk, tpr, t: h1.t[i], mx: 0, t1: false };
+          p = { d, side: d > 0 ? "MUA" : "BÁN", entry: e, risk: rk, sl: e - d * rk, slNow: e - d * rk, be: e + d * rk, trail: e + d * RR.TRAIL * rk, tp: tpr ? e + d * tpr * rk : null, tpr, t: h1.t[i], mx: 0, t1: false };
         }
       }
       const li = nh - 1, t4b = T4h[li];
-      const open = p ? { side: p.side, entry: r2j(p.entry), sl: r2j(p.sl), be: r2j(p.be), trail: r2j(p.trail), tp: r2j(p.tp), tpr: p.tpr, t_in: isoVN(p.t),
+      const open = p ? { side: p.side, entry: r2j(p.entry), sl: r2j(p.sl), be: r2j(p.be), trail: r2j(p.trail), tp: p.tp == null ? null : r2j(p.tp), tpr: p.tpr, t_in: isoVN(p.t),
         be_hit: p.t1, trailing: p.mx >= RR.TRAIL, sl_now: r2j(p.slNow), id: `BO-${p.side}-${p.t}` } : null;
       const hiN = Math.max(...h1.h.slice(li - 19, li + 1)), loN = Math.min(...h1.l.slice(li - 19, li + 1));
       const status = open ? `Đang giữ lệnh ${open.side} từ ${open.entry}.` : t4b === "Tăng" ? `H4 tăng: chờ nến H1 đóng cửa trên đỉnh 20 nến ${r2j(hiN)} để MUA (cần EMA20 H1 trên EMA50).`
@@ -356,7 +356,7 @@
           ${row(o.trailing ? "Dừng lỗ (đang kéo theo lãi)" : o.be_hit ? "Dừng lỗ (đã về giá vào)" : "Dừng lỗ", o.sl_now, `−${fmt(risk)}`, "down")}
           ${row(`Dời SL hoà vốn${o.be_hit ? " ✓" : ""}`, o.be, "1:1", "")}
           ${row(`Bắt đầu kéo SL${o.trailing ? " ✓" : ""}`, o.trail, "1:3", "up")}
-          ${row("Chốt tối đa", o.tp, `1:${o.tpr || 12}`, "up")}
+          ${o.tp != null ? row("Chốt tối đa", o.tp, `1:${o.tpr}`, "up") : ""}
         </div>
         ${ladder(o, p)}
         <p class="sig-meta">Vào lúc ${o.t_in.replace("T", " ")} (giờ VN, nến H1). ${b.status}</p>`;

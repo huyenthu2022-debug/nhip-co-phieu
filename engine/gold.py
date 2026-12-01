@@ -319,10 +319,11 @@ def backtest(m15, side, lvl, kind, risk, start=200):
 
 # ---------- Hệ 2: phá đỉnh/đáy 20 nến H1 theo xu hướng H4 ----------
 # Nến H1 đóng cửa trên đỉnh cao nhất 20 nến H1 trước đó khi H4 tăng: MUA ngay giá đóng cửa (BÁN ngược lại).
-# Dừng lỗ 1,5 ATR H1; tới 1R dời SL về giá vào; từ 3R kéo SL cách mức lãi cao nhất 1,5R; chốt hết ở 12R.
+# Dừng lỗ 1,5 ATR H1 (tối đa 25 giá); tới 1R dời SL về giá vào; từ 3R kéo SL cách mức lãi cao nhất 1,5R, không chốt cố định.
+# Backtest 2 năm M15 sau phí, có trần SL và bộ lọc: 192 lệnh, +129R, hệ số 2,66, sụt tối đa 7,2R (chốt 12R: +124R, 2,59).
 # Từ 01/12/2026 (trước đó 2 ATR, chốt 8R). Backtest 2 năm M15 sau phí: 206 lệnh, +119R, hệ số 2,33, sụt tối đa 10,3R,
 # dừng lỗ trung vị ~19 giá (cách cũ: 161 lệnh, +112R, hệ số 2,59, sụt 7,1R, dừng lỗ ~25 giá).
-BO_LOOK, BO_ATR, BO_TP_R = 20, 1.5, 12.0
+BO_LOOK, BO_ATR, BO_TP_R = 20, 1.5, None  # không chốt cố định: SL kéo theo giá tới khi bị chạm
 BO_MAX_RISK = 25.0  # trần dừng lỗ 25 giá ở mức vàng 3.850 (co giãn theo giá): 192 lệnh, +124R, hệ số 2,59, sụt 7,2R
 # Lệnh đã mở theo cách cũ trước khi đổi thì vẫn quản lý theo cách cũ cho tới khi đóng.
 BO_V2_FROM = pd.Timestamp("2026-12-01 03:00", tz="UTC")
@@ -368,7 +369,7 @@ def bo_backtest(h1, side, risk, start=500):
             if (lo[i] <= pos["sl"]) if d == 1 else (hi[i] >= pos["sl"]):
                 r = d * (pos["sl"] - pos["entry"]) / pos["risk"]
                 res = r, ("Dừng lỗ" if r < 0 else "Hoà vốn" if r == 0 else "Chạm SL đã kéo theo lãi"), pos["sl"]
-            elif fav >= pos["tpr"]:
+            elif pos["tpr"] and fav >= pos["tpr"]:
                 res = pos["tpr"], f"Đạt tối đa 1:{pos['tpr']:g}", pos["tp"]
             else:
                 pos["mx"] = max(pos["mx"], fav)
@@ -386,7 +387,7 @@ def bo_backtest(h1, side, risk, start=500):
         if side[i] and np.isfinite(risk[i]) and risk[i] > 0:
             d, e, rk = int(side[i]), float(cl[i]), float(risk[i])
             pos = {"d": d, "side": "MUA" if d == 1 else "BÁN", "entry": e, "risk": rk, "sl": e - d * rk, "sl0": e - d * rk,
-                   "be": e + d * BE_R * rk, "trail": e + d * TRAIL_START * rk, "tp": e + d * bo_params(t[i])[1] * rk,
+                   "be": e + d * BE_R * rk, "trail": e + d * TRAIL_START * rk, "tp": e + d * bo_params(t[i])[1] * rk if bo_params(t[i])[1] else None,
                    "tpr": bo_params(t[i])[1], "t_in": t[i], "mx": 0.0, "t1": False}
     return trades, pos
 
@@ -597,8 +598,9 @@ def telegram(data, prev):
                      f"Dừng lỗ: {bf['sl']} (giá vào {sg}{rk:.1f})\n"
                      f"1:1 dời SL về giá vào: {bf['be']} (giá vào {tg}{rk:.1f})\n"
                      f"1:{TRAIL_START:g} bắt đầu kéo SL: {bf['trail']} (giá vào {tg}{TRAIL_START * rk:.1f})\n"
-                     f"Chốt tối đa 1:{bf.get('tpr', BO_TP_R):g}: {bf['tp']} (giá vào {tg}{bf.get('tpr', BO_TP_R) * rk:.1f})\n"
-                     f"Giá có thể lệch vài giá so với sàn của bạn: đặt theo khoảng cách trong ngoặc tính từ giá bạn khớp.\n"
+                     + (f"Chốt tối đa 1:{bf['tpr']:g}: {bf['tp']} (giá vào {tg}{bf['tpr'] * rk:.1f})\n" if bf.get("tpr") else
+                        f"Không đặt TP: giữ lệnh, kéo SL theo giá (cách mức lãi cao nhất {TRAIL_GAP:g}R) tới khi bị chạm.\n")
+                     + f"Giá có thể lệch vài giá so với sàn của bạn: đặt theo khoảng cách trong ngoặc tính từ giá bạn khớp.\n"
                      f"Không phải khuyến nghị đầu tư."))
     bo_open = b.get("open")
     if bo_open:  # lệnh Hệ 2 đang chạy: báo khi tới vùng an toàn (dời SL hoà vốn) và mỗi lần SL được kéo lên khoá thêm lãi
@@ -611,7 +613,7 @@ def telegram(data, prev):
         step = int(math.floor(locked + 1e-9))
         if bo_open.get("trailing") and step >= 1 and f"{oid}-lock{step}" not in sent:
             msgs.append((f"{oid}-lock{step}", f"💰 [Hệ 2] XAUUSD {bo_open['side']} {bo_open['entry']}: KÉO SL LÊN {bo_open['sl_now']}\n"
-                         f"SL mới đã khoá lãi khoảng +{locked:.1f}R ({abs(bo_open['sl_now'] - bo_open['entry']):.1f} giá). Chốt tối đa {bo_open['tp']}."))
+                         f"SL mới đã khoá lãi khoảng +{locked:.1f}R ({abs(bo_open['sl_now'] - bo_open['entry']):.1f} giá). " + (f"Chốt tối đa {bo_open['tp']}." if bo_open.get("tp") else "Không có TP, tiếp tục kéo SL theo giá.")))
     for t in b.get("trades", [])[:3]:
         key = f"x-bo-{t['side']}-{t['t_in']}"
         pb = ((prev or {}).get("bo") or {}).get("open")
