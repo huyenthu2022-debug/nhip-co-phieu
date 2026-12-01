@@ -64,12 +64,14 @@ def _get(url):
 # ---------- Dữ liệu ----------
 
 def spot_price():
+    # PAXG/USDT (Binance) cập nhật từng giây và bám sát XAUUSD của các sàn (lệch 1–3 giá); gold-api.com đôi khi
+    # trả giá cũ lệch 15–20 giá làm sai toàn bộ mức giá, nên chỉ dùng làm dự phòng.
     try:
-        return float(_get("https://api.gold-api.com/price/XAU")["price"]), "gold-api.com"
+        j = _get("https://data-api.binance.vision/api/v3/ticker/price?symbol=PAXGUSDT")
+        return float(j["price"]), "PAXG/USDT"
     except Exception as e:
-        print(f"gold-api lỗi: {e}", file=sys.stderr)
-    j = _get("https://data-api.binance.vision/api/v3/ticker/price?symbol=PAXGUSDT")
-    return float(j["price"]), "PAXG/USDT"
+        print(f"PAXG lỗi: {e}", file=sys.stderr)
+    return float(_get("https://api.gold-api.com/price/XAU")["price"]), "gold-api.com"
 
 
 def yahoo(interval, rng):
@@ -540,9 +542,16 @@ def telegram(data, prev):
     bf = b.get("fresh") or b.get("open")  # lệnh đang mở mà chưa báo (vd. lượt chạy bị trễ) cũng được báo
     if bf and bf["id"] not in sent:
         icon = "🟢" if bf["side"] == "MUA" else "🔴"
-        msgs.append((bf["id"], f"{icon} [Hệ 2 · Phá đỉnh/đáy H1] XAUUSD {bf['side']} {bf['entry']} (vào ngay)\nDừng lỗ: {bf['sl']}\n"
-                     f"Tới {bf['be']} (1:1): dời SL về giá vào\nTới {bf['trail']} (1:{TRAIL_START:g}): kéo SL cách {TRAIL_GAP:g}R\n"
-                     f"Chốt tối đa (1:{TP_R:g}): {bf['tp']}\nKhông phải khuyến nghị đầu tư."))
+        rk = abs(bf["entry"] - bf["sl"])
+        sg = "+" if bf["side"] == "BÁN" else "−"  # hướng của dừng lỗ so với giá vào
+        tg = "−" if bf["side"] == "BÁN" else "+"
+        msgs.append((bf["id"], f"{icon} [Hệ 2 · Phá đỉnh/đáy H1] XAUUSD {bf['side']} ~{bf['entry']} (vào ngay theo giá hiện tại)\n"
+                     f"Dừng lỗ: {bf['sl']} (giá vào {sg}{rk:.1f})\n"
+                     f"1:1 dời SL về giá vào: {bf['be']} (giá vào {tg}{rk:.1f})\n"
+                     f"1:{TRAIL_START:g} bắt đầu kéo SL: {bf['trail']} (giá vào {tg}{TRAIL_START * rk:.1f})\n"
+                     f"Chốt tối đa 1:{TP_R:g}: {bf['tp']} (giá vào {tg}{TP_R * rk:.1f})\n"
+                     f"Giá có thể lệch vài giá so với sàn của bạn: đặt theo khoảng cách trong ngoặc tính từ giá bạn khớp.\n"
+                     f"Không phải khuyến nghị đầu tư."))
     bo_open = b.get("open")
     if bo_open:  # lệnh Hệ 2 đang chạy: báo khi tới vùng an toàn (dời SL hoà vốn) và mỗi lần SL được kéo lên khoá thêm lãi
         oid, d = bo_open["id"], 1 if bo_open["side"] == "MUA" else -1
