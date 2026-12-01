@@ -34,11 +34,7 @@ jobs:
         run: python engine/build.py
       - name: Tín hiệu vàng XAUUSD
         continue-on-error: true
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC || 'nhipvang-9527e5cd76' }}
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        # báo lệnh do workflow "Báo lệnh vàng" (gold-alerts.yml) gửi; bước này chỉ tính dữ liệu cho trang web
         run: python engine/gold.py
       - name: Lưu bản dữ liệu vào nhánh data
         run: |
