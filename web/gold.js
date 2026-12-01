@@ -447,21 +447,33 @@
       rightPriceScale: { borderColor: cssVar("--line") }, timeScale: { borderColor: cssVar("--line"), timeVisible: true },
       localization: { locale: "vi-VN" },
     });
-    const candles = chart.addCandlestickSeries({ upColor: up, downColor: down, borderVisible: false, wickUpColor: up, wickDownColor: down });
-    candles.setData(c.t.map((t, i) => ({ time: t + off, open: c.o[i], high: c.h[i], low: c.l[i], close: c.c[i] })));
+
     const line = (arr, color) => { const l = chart.addLineSeries({ color, lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false }); l.setData(c.t.map((t, i) => ({ time: t + off, value: arr[i] })).filter(p => p.value != null)); };
     line(c.ema20, cssVar("--accent")); line(c.ema50, cssVar("--ref")); line(c.ema200, cssVar("--ceil"));
-    // Đặt mũi tên vào nến chứa thời điểm vào lệnh
+    const candles = chart.addCandlestickSeries({ upColor: up, downColor: down, borderVisible: true, borderUpColor: up, borderDownColor: down, wickUpColor: up, wickDownColor: down });
+    // Nến vào lệnh Hệ 2 được tô nổi bật: MUA vàng chanh, BÁN tím hồng; nến tín hiệu của lệnh chờ tô cam
     const toTs = s => Date.parse(s + ":00+07:00") / 1000;
     const step = { m15: 900, h1: 3600, h4: 14400 }[tf], t0 = c.t[0];
     const snap = ts => c.t[0] + Math.floor((ts - t0) / step) * step;
-    const all = [...G.trades, ...(G.open ? [G.open] : [])];
-    const marks = all.map(x => ({ ts: snap(toTs(x.t_in)), x })).filter(m => m.ts >= t0).map(({ ts, x }) => x.side === "MUA"
-      ? { time: ts + off, position: "belowBar", color: up, shape: "arrowUp", text: "Mua" }
-      : { time: ts + off, position: "aboveBar", color: down, shape: "arrowDown", text: "Bán" });
+    const HL = { MUA: "#c6ff00", BÁN: "#ff3df2", CHO: "#ff9800" };
+    const b2 = G.bo || {}, bOpens = b2.opens || (b2.open ? [b2.open] : []);
+    const ents = [...(b2.trades || []), ...bOpens].map(x => ({ ts: snap(toTs(x.t_in)), x }));
+    const pd = b2.pending ? { ts: snap(toTs(b2.pending.t_sig)), x: b2.pending } : null;
+    const hl = new Map(ents.map(e => [e.ts, HL[e.x.side]]));
+    if (pd && !hl.has(pd.ts)) hl.set(pd.ts, HL.CHO);
+    candles.setData(c.t.map((t, i) => {
+      const k = hl.get(t), d = { time: t + off, open: c.o[i], high: c.h[i], low: c.l[i], close: c.c[i] };
+      return k ? { ...d, color: k, borderColor: k, wickColor: k } : d;
+    }));
+    const marks = ents.filter(m => m.ts >= t0).map(({ ts, x }) => x.side === "MUA"
+      ? { time: ts + off, position: "belowBar", color: HL.MUA, shape: "arrowUp", text: "MUA", size: 2 }
+      : { time: ts + off, position: "aboveBar", color: HL.BÁN, shape: "arrowDown", text: "BÁN", size: 2 });
+    if (pd && pd.ts >= t0) marks.push({ time: pd.ts + off, position: pd.x.side === "MUA" ? "belowBar" : "aboveBar", color: HL.CHO, shape: "circle", text: "chờ" });
     candles.setMarkers(marks.sort((a, b) => a.time - b.time));
-    const t = G.open;
-    if (t) [[t.sl_now, down, "Dừng lỗ"], [t.entry, cssVar("--muted"), "Vào"], [t.be, cssVar("--muted"), "Hoà vốn 1:1"], [t.trail, up, "Kéo SL 1:3"], [t.tp, up, "Tối đa 1:8"]]
+    const t = bOpens[bOpens.length - 1];
+    if (t) [[t.sl_now, down, "Dừng lỗ"], [t.entry, cssVar("--muted"), "Vào"], [t.be, cssVar("--muted"), "Hoà vốn 1:1"], [t.tp1, up, "Lệnh 1 chốt 1:2,5"], [t.tp, up, "Lệnh 2 chốt 1:8"]]
+      .forEach(([p, col, title]) => p != null && candles.createPriceLine({ price: p, color: col, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title }));
+    else if (b2.pending) [[b2.pending.limit, HL.CHO, "Lệnh chờ"], [b2.pending.sl, down, "Dừng lỗ"]]
       .forEach(([p, col, title]) => candles.createPriceLine({ price: p, color: col, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title }));
     chart.timeScale().setVisibleLogicalRange({ from: c.t.length - 140, to: c.t.length + 3 });
   }

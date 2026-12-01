@@ -436,6 +436,7 @@ boClearPend() =>
 
 bool bOpened = false
 int  bOpenDir = 0
+int  bPendNew = 0
 // 1) Lệnh chờ: khớp, hoặc huỷ khi hết hạn / giá chạm mức SL trước
 if pD != 0
     if (pD == 1 ? low <= pLim : high >= pLim) and array.size(bps) < boMaxPos and boAllBe()
@@ -523,6 +524,7 @@ if useBo and newH1 and not na(hHi) and pD == 0 and array.size(bps) < boMaxPos an
             pLim := pSl + bDir * cp
             pRk  := cp
             pExp := time + boWait * 3600 * 1000
+            bPendNew := bDir
             alert("XAUUSD [Hệ 2 · LỆNH CHỜ] " + sideTxt(bDir) + " LIMIT " + f(pLim) + " (phá vỡ tại " + f(hC) + ", chờ hồi để SL chỉ " + f(cp) + " giá) | " + boPlan(bDir, pLim, cp) + " | Huỷ sau " + str.tostring(boWait) + " nến H1 hoặc khi giá chạm " + f(pSl), alert.freq_once_per_bar)
             pLine := line.new(bar_index, pLim, bar_index + boWait * 4, pLim, color = color.orange, style = line.style_dotted, width = 2)
             pLab  := label.new(bar_index + boWait * 4, pLim, "LỆNH CHỜ " + sideTxt(bDir) + " " + f(pLim) + " · SL " + f(pSl), style = label.style_label_left, color = color.orange, textcolor = color.black, size = size.small)
@@ -551,8 +553,15 @@ if array.size(bps) > 0
         label.set_text(q.tBe, q.t1 ? "Đã đạt 1:1 ✓" : "Tới đây (1:1) dời SL về giá vào  " + f(q.be))
         if q.t1
             line.set_color(q.lBe, color.new(cUp, 30))
-plotshape(bOpened and bOpenDir == 1, "Hệ 2 MUA", shape.labelup, location.belowbar, cUp, text = "MUA", textcolor = color.white, size = size.small)
-plotshape(bOpened and bOpenDir == -1, "Hệ 2 BÁN", shape.labeldown, location.abovebar, cDn, text = "BÁN", textcolor = color.white, size = size.small)
+// Chỉ tô màu nến vào lệnh: MUA vàng chanh, BÁN tím hồng; nến phá vỡ có lệnh chờ tô cam
+cHlBuy  = input.color(#c6ff00, "Hệ 2: màu nến vào MUA")
+cHlSell = input.color(#ff3df2, "Hệ 2: màu nến vào BÁN")
+cHlPend = input.color(#ff9800, "Hệ 2: màu nến có lệnh chờ")
+barcolor(bOpened ? (bOpenDir == 1 ? cHlBuy : cHlSell) : bPendNew != 0 ? cHlPend : na, title = "Hệ 2: nến vào lệnh")
+plotshape(bOpened and bOpenDir == 1, "Hệ 2: mũi tên MUA", shape.triangleup, location.belowbar, cHlBuy, size = size.normal, text = "MUA", textcolor = cHlBuy)
+plotshape(bOpened and bOpenDir == -1, "Hệ 2: mũi tên BÁN", shape.triangledown, location.abovebar, cHlSell, size = size.normal, text = "BÁN", textcolor = cHlSell)
+plotshape(bPendNew == 1, "Hệ 2: lệnh chờ MUA", shape.circle, location.belowbar, cHlPend, size = size.tiny, text = "chờ", textcolor = cHlPend)
+plotshape(bPendNew == -1, "Hệ 2: lệnh chờ BÁN", shape.circle, location.abovebar, cHlPend, size = size.tiny, text = "chờ", textcolor = cHlPend)
 alertcondition(bOpened and bOpenDir == 1, "Hệ 2 MUA", "XAUUSD Hệ 2 MUA (vào ngay hoặc khớp lệnh chờ)")
 alertcondition(bOpened and bOpenDir == -1, "Hệ 2 BÁN", "XAUUSD Hệ 2 BÁN (vào ngay hoặc khớp lệnh chờ)")
 
