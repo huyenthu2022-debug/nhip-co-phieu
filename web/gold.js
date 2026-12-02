@@ -75,19 +75,21 @@
     alertUser(text, body);
   }
   function checkBo() {
-    const b = G.bo, opens = b ? (b.opens || (b.open ? [b.open] : [])) : [];
-    const pd = b && b.pending;
-    if (pd) once("bo:" + pd.id, `[Hệ 2] LỆNH CHỜ ${pd.side} LIMIT ${fmt(pd.limit)}`, `Dừng lỗ ${fmt(pd.sl)} (${fmt(pd.risk)} giá) · lệnh 1 chốt ${fmt(pd.tp1)} · lệnh 2 không TP, kéo SL theo giá · huỷ sau ${pd.t_exp.slice(11, 16)}`);
-    opens.forEach(checkBoOne);
+    [G.bo, G.m30].forEach(b => {
+      if (!b) return;
+      const tag = b.tag || "Hệ 2", opens = b.opens || (b.open ? [b.open] : []), pd = b.pending;
+      if (pd) once("bo:" + pd.id, `[${tag}] LỆNH CHỜ ${pd.side} LIMIT ${fmt(pd.limit)}`, `Dừng lỗ ${fmt(pd.sl)} (${fmt(pd.risk)} giá) · lệnh 1 chốt ${fmt(pd.tp1)} · lệnh 2 không TP, kéo SL theo giá · huỷ sau ${pd.t_exp.slice(11, 16)}`);
+      opens.forEach(o => checkBoOne(o, tag, b.trail_r || 4));
+    });
   }
-  function checkBoOne(o) {
+  function checkBoOne(o, tag, trs) {
     const id = o.id, d = o.side === "MUA" ? 1 : -1, past = p => live != null && d * (live - p) >= 0;
-    once("bo:" + id, `[Hệ 2] ${o.kind === "Lệnh chờ" ? "Khớp lệnh chờ" : "Vào"} ${o.side} ${fmt(o.entry)} (2 lệnh)`, `Dừng lỗ ${fmt(o.sl)} · lệnh 1 chốt ${fmt(o.tp1)} (1:2,5) · lệnh 2 không TP, kéo SL theo giá · hoà vốn khi tới ${fmt(o.be)}`);
+    once("bo:" + id, `[${tag}] ${o.kind === "Lệnh chờ" ? "Khớp lệnh chờ" : "Vào"} ${o.side} ${fmt(o.entry)} (2 lệnh)`, `Dừng lỗ ${fmt(o.sl)} · lệnh 1 chốt ${fmt(o.tp1)} (1:2,5) · lệnh 2 không TP, kéo SL theo giá · hoà vốn khi tới ${fmt(o.be)}`);
     if (live == null) return;
-    if (d * (live - o.sl_now) <= 0) once(id + ":sl" + o.sl_now, `[Hệ 2] ${o.trailing ? "Chạm SL đã kéo theo lãi" : o.be_hit ? "Về giá vào (hoà vốn)" : "Chạm dừng lỗ"} ${fmt(o.sl_now)}`, `Tín hiệu ${o.side} từ ${fmt(o.entry)}`);
-    else if (past(o.trail)) once(id + ":trail", `[Hệ 2] Đạt 1:4 tại ${fmt(o.trail)}, bắt đầu kéo SL lệnh 2`, `Tín hiệu ${o.side} từ ${fmt(o.entry)}`);
-    else if (past(o.tp1)) once(id + ":tp1", `[Hệ 2] Lệnh 1 chốt ${fmt(o.tp1)} (1:2,5)`, `Lệnh 2 giữ tiếp, không TP, kéo SL theo giá`);
-    else if (!o.be_hit && past(o.be)) once(id + ":be", `[Hệ 2] Đạt 1:1 tại ${fmt(o.be)}, dời SL cả 2 lệnh về giá vào`, `Tín hiệu ${o.side} từ ${fmt(o.entry)}`);
+    if (d * (live - o.sl_now) <= 0) once(id + ":sl" + o.sl_now, `[${tag}] ${o.trailing ? "Chạm SL đã kéo theo lãi" : o.be_hit ? "Về giá vào (hoà vốn)" : "Chạm dừng lỗ"} ${fmt(o.sl_now)}`, `Tín hiệu ${o.side} từ ${fmt(o.entry)}`);
+    else if (past(o.trail)) once(id + ":trail", `[${tag}] Đạt 1:${trs} tại ${fmt(o.trail)}, bắt đầu kéo SL lệnh 2`, `Tín hiệu ${o.side} từ ${fmt(o.entry)}`);
+    else if (past(o.tp1)) once(id + ":tp1", `[${tag}] Lệnh 1 chốt ${fmt(o.tp1)} (1:2,5)`, `Lệnh 2 giữ tiếp, không TP, kéo SL theo giá`);
+    else if (!o.be_hit && past(o.be)) once(id + ":be", `[${tag}] Đạt 1:1 tại ${fmt(o.be)}, dời SL cả 2 lệnh về giá vào`, `Tín hiệu ${o.side} từ ${fmt(o.entry)}`);
   }
   function checkAlerts() {
     if (!G || G.demo) return;
@@ -362,11 +364,17 @@
       ${lastTrade()}`;
   }
   function paintBo() {
-    const b = G.bo, el = $("#gBo");
-    if (!b) { el.innerHTML = '<div class="empty">Chưa có dữ liệu hệ 2.</div>'; return; }
+    paintBook(G.bo, "#gBo", "#gBoStats", "#gBoTrades");
+    paintBook(G.m30, "#gM3", "#gM3Stats", "#gM3Trades");
+  }
+  function paintBook(b, elSel, stSel, trSel) {
+    const el = $(elSel);
+    if (!el) return;
+    if (!b) { el.innerHTML = '<div class="empty">Chưa có dữ liệu hệ này.</div>'; $(stSel).innerHTML = ""; $(trSel).innerHTML = ""; return; }
+    const TAG = b.tag || "Hệ 2", TFN = b.tfn || "H1", TRS = b.trail_r || 4;
     const opens = b.opens || (b.open ? [b.open] : []), p = live ?? G.price;
     const pd = b.pending;
-    const pendHtml = pd ? `<div><div class="label">Hệ 2 · Lệnh chờ (hiệu lực tới ${pd.t_exp.replace("T", " ")})</div><div class="side ${pd.side === "MUA" ? "up" : "down"}">${pd.side === "MUA" ? "BUY" : "SELL"} LIMIT ${fmt(pd.limit)}</div></div>
+    const pendHtml = pd ? `<div><div class="label">${TAG} · Lệnh chờ (hiệu lực tới ${pd.t_exp.replace("T", " ")})</div><div class="side ${pd.side === "MUA" ? "up" : "down"}">${pd.side === "MUA" ? "BUY" : "SELL"} LIMIT ${fmt(pd.limit)}</div></div>
       <div class="lv">
         ${row("Giá chờ khớp", pd.limit, "")}
         ${row("Dừng lỗ", pd.sl, `−${fmt(pd.risk)}`, "down")}
@@ -374,31 +382,31 @@
         ${row("Lệnh 1 chốt", pd.tp1, "1:2,5", "up")}
         ${row("Lệnh 2", null, "không TP, kéo SL", "up")}
       </div>
-      <p class="sig-meta">Nến H1 phá vỡ tại ${fmt(pd.close)} lúc ${pd.t_sig.replace("T", " ")} nhưng SL theo ATR vượt trần, nên chờ giá hồi về ${fmt(pd.limit)}. Huỷ nếu giá chạm ${fmt(pd.sl)} trước hoặc hết hạn.</p>` : "";
+      <p class="sig-meta">Nến ${TFN} phá vỡ tại ${fmt(pd.close)} lúc ${pd.t_sig.replace("T", " ")} nhưng SL theo ATR vượt trần, nên chờ giá hồi về ${fmt(pd.limit)}. Huỷ nếu giá chạm ${fmt(pd.sl)} trước hoặc hết hạn.</p>` : "";
     if (!opens.length && pd) el.innerHTML = pendHtml;
     else if (!opens.length) {
-      el.innerHTML = `<div class="label">Hệ 2 · Trạng thái</div><div class="side" style="color:var(--muted)">Chờ tín hiệu</div>
-        <p><b>${b.status}</b></p><p class="sub">Dừng lỗ hiện tại sẽ khoảng ${fmt(b.risk_now)} giá (2,5 ATR H1, trần ${fmt(b.cap_now ?? 25)} giá, không quá 30). SL trong trần: vào ngay khi nến H1 đóng cửa phá vỡ; SL vượt trần: đặt lệnh chờ hồi, hiệu lực 3 giờ sau khi nến tín hiệu đóng cửa. Mỗi tín hiệu 2 lệnh bằng nhau: lệnh 1 chốt 1:2,5, lệnh 2 không đặt TP mà kéo SL theo giá để ôm sóng dài.</p>`;
+      el.innerHTML = `<div class="label">${TAG} · Trạng thái</div><div class="side" style="color:var(--muted)">Chờ tín hiệu</div>
+        <p><b>${b.status}</b></p><p class="sub">Dừng lỗ hiện tại sẽ khoảng ${fmt(b.risk_now)} giá (2,5 ATR ${TFN}, trần ${fmt(b.cap_now ?? 25)} giá, không quá 30). SL trong trần: vào ngay khi nến ${TFN} đóng cửa phá vỡ; SL vượt trần: đặt lệnh chờ hồi, hiệu lực 3 giờ sau khi nến tín hiệu đóng cửa. Mỗi tín hiệu 2 lệnh bằng nhau: lệnh 1 chốt 1:2,5, lệnh 2 không đặt TP mà kéo SL theo giá để ôm sóng dài.</p>`;
     } else {
       el.innerHTML = opens.map((o, n) => {
       const d = o.side === "MUA" ? 1 : -1, risk = Math.abs(o.entry - o.sl), rNow = d * (p - o.entry) / risk;
       return `<div style="display:flex${n ? ";margin-top:18px;padding-top:14px;border-top:1px solid var(--line)" : ""};justify-content:space-between;align-items:center">
-          <div><div class="label">Hệ 2 · Lệnh đang mở${opens.length > 1 ? ` ${n + 1}/${opens.length}` : ""}</div><div class="side ${d > 0 ? "up" : "down"}">${d > 0 ? "BUY" : "SELL"} ${fmt(o.entry)}</div></div>
+          <div><div class="label">${TAG} · Lệnh đang mở${opens.length > 1 ? ` ${n + 1}/${opens.length}` : ""}</div><div class="side ${d > 0 ? "up" : "down"}">${d > 0 ? "BUY" : "SELL"} ${fmt(o.entry)}</div></div>
           <div style="text-align:right"><div class="label">Lãi/lỗ hiện tại</div><div class="num ${rNow >= 0 ? "up" : "down"}" style="font-size:18px;font-weight:700">${rNow >= 0 ? "+" : ""}${fmt(rNow)}R</div></div></div>
         <div class="lv">
           ${row("Giá vào", o.entry, "")}
           ${row(o.trailing ? "Dừng lỗ (đang kéo theo lãi)" : o.be_hit ? "Dừng lỗ (đã về giá vào)" : "Dừng lỗ", o.sl_now, `−${fmt(risk)}`, "down")}
           ${row(`Dời SL hoà vốn${o.be_hit ? " ✓" : ""}`, o.be, "1:1", "")}
           ${row(`Lệnh 1 chốt${o.half ? " ✓" : ""}`, o.tp1, "1:2,5", "up")}
-          ${row(`Bắt đầu kéo SL lệnh 2${o.trailing ? " ✓" : ""}`, o.trail, "1:4", "up")}
+          ${row(`Bắt đầu kéo SL lệnh 2${o.trailing ? " ✓" : ""}`, o.trail, `1:${TRS}`, "up")}
           ${o.tp != null ? row("Lệnh 2 chốt", o.tp, `1:${o.tpr}`, "up") : row("Lệnh 2", null, "không TP, kéo SL", "up")}
         </div>
         ${ladder(o, p)}
-        <p class="sig-meta">Vào lúc ${o.t_in.replace("T", " ")} (giờ VN, ${o.kind === "Lệnh chờ" ? "khớp lệnh chờ" : "nến H1"}). 2 lệnh bằng nhau, cùng SL.${n === opens.length - 1 ? " " + b.status : ""}</p>`;
+        <p class="sig-meta">Vào lúc ${o.t_in.replace("T", " ")} (giờ VN, ${o.kind === "Lệnh chờ" ? "khớp lệnh chờ" : "nến " + TFN}). 2 lệnh bằng nhau, cùng SL.${n === opens.length - 1 ? " " + b.status : ""}</p>`;
       }).join("") + (pd ? `<div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--line)">${pendHtml}</div>` : "");
     }
     const s = b.stats || {}, card = (l, v, sub = "") => `<div class="stat"><div class="label">${l}</div><div class="v">${v}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
-    $("#gBoStats").innerHTML = s.n ? [
+    $(stSel).innerHTML = s.n ? [
       card("Số tín hiệu", s.n, `từ ${s.from.slice(0, 10)} · mỗi tín hiệu 2 lệnh`),
       card("Thắng/hoà/thua", `${fmt(s.win, 0)}/${fmt(s.be_pct, 0)}/${fmt(s.loss_pct, 0)}%`),
       card("Lợi nhuận TB", (s.avg_r >= 0 ? "+" : "") + fmt(s.avg_r) + "R", "mỗi tín hiệu (TB 2 lệnh)"),
@@ -406,7 +414,7 @@
       card("Hệ số lợi nhuận", s.pf == null ? "–" : fmt(s.pf)),
       card("Sụt giảm lớn nhất", "−" + fmt(s.max_dd_r, 1) + "R"),
     ].join("") : "";
-    $("#gBoTrades").innerHTML = `<thead><tr><th>Vào lúc</th><th>Lệnh</th><th class="n">Giá vào</th><th class="n">Dừng lỗ</th><th>Ra lúc</th><th class="n">Giá ra</th><th>Lý do</th><th class="n">Kết quả</th></tr></thead><tbody>${
+    $(trSel).innerHTML = `<thead><tr><th>Vào lúc</th><th>Lệnh</th><th class="n">Giá vào</th><th class="n">Dừng lỗ</th><th>Ra lúc</th><th class="n">Giá ra</th><th>Lý do</th><th class="n">Kết quả</th></tr></thead><tbody>${
       (b.trades || []).slice(0, 12).map(x => `<tr><td class="mono">${x.t_in.replace("T", " ")}</td><td>${sidePill(x.side)}</td><td class="n">${fmt(x.entry)}</td><td class="n down">${fmt(x.sl)}</td><td class="mono">${x.t_out.replace("T", " ")}</td><td class="n">${fmt(x.exit)}</td><td>${x.reason}</td><td class="n ${x.r >= 0 ? "up" : "down"}">${x.r > 0 ? "+" : ""}${fmt(x.r)}R</td></tr>`).join("")
     }</tbody>`;
   }
@@ -461,7 +469,8 @@
     const snap = ts => c.t[0] + Math.floor((ts - t0) / step) * step;
     const HL = { MUA: "#c6ff00", BÁN: "#ff3df2", CHO: "#ff9800" };
     const b2 = G.bo || {}, bOpens = b2.opens || (b2.open ? [b2.open] : []);
-    const ents = [...(b2.trades || []), ...bOpens].map(x => ({ ts: snap(toTs(x.t_in)), x }));
+    const b3 = G.m30 || {}, mOpens = b3.opens || (b3.open ? [b3.open] : []);
+    const ents = [...(b2.trades || []), ...bOpens, ...(b3.trades || []), ...mOpens].map(x => ({ ts: snap(toTs(x.t_in)), x }));
     const pd = b2.pending ? { ts: snap(toTs(b2.pending.t_sig)), x: b2.pending } : null;
     const hl = new Map(ents.map(e => [e.ts, HL[e.x.side]]));
     if (pd && !hl.has(pd.ts)) hl.set(pd.ts, HL.CHO);

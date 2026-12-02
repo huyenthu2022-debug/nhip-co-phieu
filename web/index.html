@@ -330,7 +330,7 @@ footer p { max-width: 75ch; margin: 0 0 6px; }
       <div class="panel gsig" id="gSignal"><div class="empty">Đang tải tín hiệu…</div></div>
     </div>
     <div class="panel" style="margin-top:16px">
-      <div class="section-head" style="margin-bottom:10px"><div><h2>Biểu đồ tín hiệu</h2><p class="sub">Nến tô vàng chanh là nến vào lệnh MUA của Hệ 2, nến tô tím hồng là nến vào lệnh BÁN, nến cam là nến phá vỡ đang có lệnh chờ; mũi tên MUA/BÁN chỉ đúng nến vào lệnh. Đường đứt là dừng lỗ và các mốc chốt của lệnh đang mở. Xanh dương EMA20, cam EMA50, tím EMA200.</p></div>
+      <div class="section-head" style="margin-bottom:10px"><div><h2>Biểu đồ tín hiệu</h2><p class="sub">Nến tô vàng chanh là nến vào lệnh MUA của Hệ 2 và Hệ 3, nến tô tím hồng là nến vào lệnh BÁN, nến cam là nến phá vỡ đang có lệnh chờ; mũi tên MUA/BÁN chỉ đúng nến vào lệnh. Đường đứt là dừng lỗ và các mốc chốt của lệnh đang mở. Xanh dương EMA20, cam EMA50, tím EMA200.</p></div>
         <div class="seg" id="gTf"><button data-tf="m15" aria-pressed="true">M15</button><button data-tf="h1" aria-pressed="false">H1</button><button data-tf="h4" aria-pressed="false">H4</button></div></div>
       <div id="goldChart"></div>
     </div>
@@ -338,6 +338,11 @@ footer p { max-width: 75ch; margin: 0 0 6px; }
     <div class="gold-grid" style="margin-top:0">
       <div><div class="stats" id="gBoStats"></div><div class="table-wrap" style="margin-top:14px"><table id="gBoTrades"></table></div></div>
       <div class="panel gsig" id="gBo"><div class="empty">Đang tải…</div></div>
+    </div>
+    <div class="section-head" style="margin:22px 0 10px"><div><h2>Hệ 3 · Phá đỉnh/đáy 80 nến M30 theo H4</h2><p class="sub">Chạy song song và độc lập với Hệ 2 (từ 02/12/2026). Nến M30 đóng cửa vượt đỉnh (thủng đáy) 80 nến M30 trước đó khi H4, khung D và H1 (EMA20/EMA50) cùng chiều, và xu hướng D đủ mạnh: EMA20 D cách EMA50 D ít nhất 1 ATR ngày. Dừng lỗ 2,5 ATR M30, cùng trần 25 giá (tối đa 30) và lệnh chờ 3 giờ như Hệ 2. Mỗi tín hiệu 2 lệnh bằng nhau: lệnh 1 chốt 1:2,5; lệnh 2 tới 1:1 dời SL về giá vào, từ 1:5 kéo SL cách mức lãi cao nhất 1,5R, không đặt TP. Tối đa 2 tín hiệu M30 cùng lúc. Kiểm định trên nến M5 2021–2026 (sau phí, chạy cùng Hệ 2, TK 1.000$ với 0,01 lot): tổng 8,7 tín hiệu/tháng, +306R, hệ số lợi nhuận 2,24, sụt lớn nhất 13,7R, 43/71 tháng lãi (Hệ 2 một mình: 5,6 tín hiệu/tháng, +193R, 2,19, 9,2R). Phần lớn lãi của Hệ 3 đến từ năm 2025. Thống kê bên dưới chỉ tính trên 60 ngày M15 gần nhất. Kết quả quá khứ không bảo đảm tương lai.</p></div></div>
+    <div class="gold-grid" style="margin-top:0">
+      <div><div class="stats" id="gM3Stats"></div><div class="table-wrap" style="margin-top:14px"><table id="gM3Trades"></table></div></div>
+      <div class="panel gsig" id="gM3"><div class="empty">Đang tải…</div></div>
     </div>
     <div class="section-head" style="margin:22px 0 10px"><div><h2>Hệ 1 · Quét thanh khoản: kết quả kiểm định</h2><p class="sub" id="gStatSub"></p></div></div>
     <div class="stats" id="gStats"></div>
