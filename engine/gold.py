@@ -339,27 +339,64 @@ BO_TP1_R, BO_TP_R = 2.5, None  # lệnh 1 chốt 1:2,5; lệnh 2 không chốt c
 BO_TRAIL_START = 4.0          # lệnh 2 bắt đầu kéo SL từ 1:4 (Hệ 1 vẫn 3R)
 BO_MAX_POS = 3                # M5 2021–2026: +56R/+118R so với +48R/+100R khi tối đa 2, sụt lớn nhất không đổi
 
+# ---------- Hệ 3 (từ 02/12/2026): phá đỉnh/đáy 80 nến M30, chạy song song và độc lập với Hệ 2 ----------
+# Cùng cách vào/thoát như Hệ 2 (SL 2,5 ATR M30, trần 25 giá, lệnh chờ 3 giờ, 2 lệnh: lệnh 1 chốt 1:2,5, lệnh 2 kéo SL),
+# thêm điều kiện: H1 cùng chiều (EMA20 H1 so với EMA50 H1) và xu hướng D đủ mạnh (EMA20 D cách EMA50 D ≥ 1 ATR ngày).
+# Tối đa 2 tín hiệu M30 cùng lúc; lệnh 2 kéo SL từ 1:5.
+# Kiểm định M5 2021–2026 chạy cùng Hệ 2 (TK 1.000$, 0,01 lot): 8,7 tín hiệu/tháng, +306R, hệ số 2,24, sụt lớn nhất 13,7R
+# (Hệ 2 một mình: 5,6/tháng, +193R, 2,19, 9,2R). Lãi tập trung nhiều vào năm 2025.
+M30_LOOK, M30_MAX_POS, M30_TRAIL_START, M30_D_MIN = 80, 2, 5.0, 1.0
+BOOKS = {
+    "bo": {"tf": pd.Timedelta(hours=1), "tfn": "H1", "look": BO_LOOK, "max_pos": BO_MAX_POS, "trail": BO_TRAIL_START,
+           "pfx": "BO", "tag": "Hệ 2", "h1f": False, "dmin": None, "shift": pd.Timedelta(0)},
+    "m30": {"tf": pd.Timedelta(minutes=30), "tfn": "M30", "look": M30_LOOK, "max_pos": M30_MAX_POS, "trail": M30_TRAIL_START,
+            "pfx": "M3", "tag": "Hệ 3 · M30", "h1f": True, "dmin": M30_D_MIN, "shift": pd.Timedelta(minutes=29)},
+}
+
 
 def bo_cap(close):
     return np.minimum(BO_MAX_RISK * np.asarray(close, dtype=float) / BO_CAP_REF, BO_HARD_CAP)
 
 
-def bo_dtrend(h1):
-    """Xu hướng khung D đã đóng cho từng nến H1: 1 khi EMA20 D > EMA50 D, −1 khi ngược lại."""
-    d1 = h1["close"].resample("1D").last().dropna()
-    e20, e50 = d1.ewm(span=20, adjust=False).mean(), d1.ewm(span=50, adjust=False).mean()
-    return closed_on(pd.Series(np.where(e20 > e50, 1, -1), index=d1.index), pd.Timedelta(days=1), h1.index).fillna(0).to_numpy()
+def bo_dtrend(h1, index=None, gap=False):
+    """Xu hướng khung D đã đóng (tính từ nến H1) gắn vào index (mặc định index của h1): 1 khi EMA20 D > EMA50 D, −1 khi ngược lại.
+    gap=True trả thêm khoảng cách EMA20 − EMA50 của D tính bằng ATR(14) ngày."""
+    index = h1.index if index is None else index
+    D = pd.Timedelta(days=1)
+    d1 = h1.resample("1D").agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
+    e20, e50 = d1["close"].ewm(span=20, adjust=False).mean(), d1["close"].ewm(span=50, adjust=False).mean()
+    tr = closed_on(pd.Series(np.where(e20 > e50, 1, -1), index=d1.index), D, index).fillna(0).to_numpy()
+    if not gap:
+        return tr
+    g = closed_on((e20 - e50) / atr(d1), D, index).to_numpy()
+    return tr, g
 
 
-def bo_setups(h1, h4tr_h1):
-    """Trả về (chiều tín hiệu, SL theo ATR chưa cắt trần, trần SL, đỉnh 20, đáy 20).
-    Lọc khung D (từ 02/12/2026): MUA chỉ khi EMA20 D > EMA50 D, BÁN chỉ khi EMA20 D < EMA50 D."""
-    dhi = h1["high"].rolling(BO_LOOK).max().shift(1)
-    dlo = h1["low"].rolling(BO_LOOK).min().shift(1)
-    dtr = bo_dtrend(h1)
-    side = np.where((h1["close"] > dhi) & (h4tr_h1 == "Tăng") & (dtr == 1), 1,
-                    np.where((h1["close"] < dlo) & (h4tr_h1 == "Giảm") & (dtr == -1), -1, 0))
-    return side, BO_ATR * h1["atr"].to_numpy(), bo_cap(h1["close"].to_numpy()), dhi, dlo
+def bo_h1trend(h1, index):
+    """Chiều H1 đã đóng (EMA20 H1 trên/dưới EMA50 H1) gắn vào index."""
+    return closed_on(pd.Series(np.where(h1["ema20"] > h1["ema50"], 1, -1), index=h1.index), pd.Timedelta(hours=1), index).fillna(0).to_numpy()
+
+
+def bo_setups(fr, h4tr_fr, C=None, h1=None):
+    """fr: nến khung tín hiệu (H1 cho Hệ 2, M30 cho Hệ 3). Trả về (chiều tín hiệu, SL theo ATR chưa cắt trần, trần SL, đỉnh N, đáy N).
+    Lọc khung D (từ 02/12/2026): MUA chỉ khi EMA20 D > EMA50 D, BÁN chỉ khi EMA20 D < EMA50 D.
+    Hệ 3 thêm: H1 cùng chiều và EMA20 D cách EMA50 D ≥ dmin ATR ngày."""
+    C = C or BOOKS["bo"]
+    h1 = fr if h1 is None else h1
+    idx = fr.index + C["shift"]
+    dhi = fr["high"].rolling(C["look"]).max().shift(1)
+    dlo = fr["low"].rolling(C["look"]).min().shift(1)
+    dtr, dgap = bo_dtrend(h1, idx, gap=True)
+    up = (fr["close"] > dhi).to_numpy() & (np.asarray(h4tr_fr) == "Tăng") & (dtr == 1)
+    dn = (fr["close"] < dlo).to_numpy() & (np.asarray(h4tr_fr) == "Giảm") & (dtr == -1)
+    if C["h1f"]:
+        t1 = bo_h1trend(h1, idx)
+        up, dn = up & (t1 == 1), dn & (t1 == -1)
+    if C["dmin"] is not None:
+        with np.errstate(invalid="ignore"):
+            up, dn = up & (dgap >= C["dmin"]), dn & (dgap <= -C["dmin"])
+    side = np.where(up, 1, np.where(dn, -1, 0))
+    return side, BO_ATR * fr["atr"].to_numpy(), bo_cap(fr["close"].to_numpy()), dhi, dlo
 
 
 def _bo_close(pos, t, px, r_rest, why):
@@ -375,20 +412,22 @@ def _bo_close(pos, t, px, r_rest, why):
             "r2": round(float(r_rest), 2) + 0.0, "reason": reason}
 
 
-def bo_backtest(h1, side, risk, cap, start=500, cancelled=None, i_closed=None):
+def bo_backtest(h1, side, risk, cap, start=500, cancelled=None, i_closed=None, C=None):
     cancelled = cancelled or {}
+    C = C or BOOKS["bo"]
+    max_pos, trail_start = C["max_pos"], C["trail"]
     """Quản lý trên nến H1 (SL xét trước). Trả (tín hiệu đã đóng, tín hiệu đang mở, lệnh chờ, lệnh chờ đã huỷ).
     cancelled: {id: thời điểm (UTC) đã báo huỷ lên điện thoại}; các lệnh này không bao giờ được tính là khớp về sau,
     và chỉ giữ chỗ (chặn tín hiệu mới) tới thời điểm đã báo huỷ để không sinh tín hiệu "quá khứ" chưa từng báo.
     i_closed: vị trí nến H1 đã đóng gần nhất; nến cuối còn dở dang thì chưa được tính là hết hạn."""
     i_closed = len(h1) - 1 if i_closed is None else i_closed
-    H1 = pd.Timedelta(hours=1)
+    H1 = C["tf"]  # độ dài 1 nến khung tín hiệu
     hi, lo, cl = (h1[k].to_numpy() for k in ("high", "low", "close"))
     t = h1.index
     trades, opens, pend, dropped = [], [], None, []
 
     def can_add(d, e, rk):
-        if len(opens) >= BO_MAX_POS or not all(p["d"] * (p["sl"] - p["entry"]) >= 0 for p in opens):
+        if len(opens) >= max_pos or not all(p["d"] * (p["sl"] - p["entry"]) >= 0 for p in opens):
             return False
         if opens:  # lệnh nhồi an toàn: cùng chiều lệnh đầu, SL không vượt qua giá vào lệnh đầu
             p0 = opens[0]
@@ -397,7 +436,7 @@ def bo_backtest(h1, side, risk, cap, start=500, cancelled=None, i_closed=None):
 
     def add(d, e, rk, i, t_sig, kind):
         opens.append({"d": d, "side": "MUA" if d == 1 else "BÁN", "entry": e, "risk": rk, "sl": e - d * rk, "sl0": e - d * rk,
-                      "be": e + d * BE_R * rk, "trail": e + d * BO_TRAIL_START * rk, "tp1": e + d * BO_TP1_R * rk,
+                      "be": e + d * BE_R * rk, "trail": e + d * trail_start * rk, "tp1": e + d * BO_TP1_R * rk,
                       "tp": e + d * BO_TP_R * rk if BO_TP_R else None, "tpr": BO_TP_R, "t_in": t[i], "t_sig": t_sig, "kind": kind,
                       "mx": 0.0, "t1": False, "half": False})
 
@@ -411,7 +450,7 @@ def bo_backtest(h1, side, risk, cap, start=500, cancelled=None, i_closed=None):
         if pend:
             d, lim, slp = pend["d"], pend["limit"], pend["sl"]
             # lệnh chờ đã báo huỷ: không bao giờ khớp
-            if pend["id"] not in cancelled and (lo[i] <= lim if d == 1 else hi[i] >= lim) and len(opens) < BO_MAX_POS and \
+            if pend["id"] not in cancelled and (lo[i] <= lim if d == 1 else hi[i] >= lim) and len(opens) < max_pos and \
                     all(p["d"] * (p["sl"] - p["entry"]) >= 0 for p in opens):
                 if can_add(d, lim, abs(lim - slp)):
                     add(d, lim, abs(lim - slp), i, pend["t_sig"], "Lệnh chờ")
@@ -440,13 +479,13 @@ def bo_backtest(h1, side, risk, cap, start=500, cancelled=None, i_closed=None):
             pos["mx"] = max(pos["mx"], fav)
             if fav >= BE_R and d * (pos["entry"] - pos["sl"]) > 0:
                 pos["sl"], pos["t1"] = pos["entry"], True
-            if pos["mx"] >= BO_TRAIL_START:
+            if pos["mx"] >= trail_start:
                 nsl = pos["entry"] + d * (pos["mx"] - TRAIL_GAP) * pos["risk"]
                 if d * (nsl - pos["sl"]) > 0:
                     pos["sl"] = nsl
             keep.append(pos)
         opens[:] = keep
-        if side[i] and not pend and np.isfinite(risk[i]) and risk[i] > 0 and len(opens) < BO_MAX_POS and \
+        if side[i] and not pend and np.isfinite(risk[i]) and risk[i] > 0 and len(opens) < max_pos and \
                 all(p["d"] * (p["sl"] - p["entry"]) >= 0 for p in opens):
             d, e, rk, cp = int(side[i]), float(cl[i]), float(risk[i]), float(cap[i])
             if rk <= cp:
@@ -455,8 +494,8 @@ def bo_backtest(h1, side, risk, cap, start=500, cancelled=None, i_closed=None):
             else:
                 slp = e - d * rk
                 pend = {"d": d, "side": "MUA" if d == 1 else "BÁN", "limit": slp + d * cp, "sl": slp, "risk": cp,
-                        "t_sig": t[i], "t_exp": t[i] + pd.Timedelta(hours=BO_WAIT + 1), "close": e,  # nến tín hiệu đóng lúc t_sig + 1 giờ
-                        "id": f"BOP-{'MUA' if d == 1 else 'BÁN'}-{int(t[i].timestamp())}"}
+                        "t_sig": t[i], "t_exp": t[i] + H1 + pd.Timedelta(hours=BO_WAIT), "close": e,  # nến tín hiệu đóng lúc t_sig + 1 nến
+                        "id": f"{C['pfx']}P-{'MUA' if d == 1 else 'BÁN'}-{int(t[i].timestamp())}", "trail_r": trail_start}
     trades.sort(key=lambda x: x["t_out"])
     return trades, opens, pend, dropped
 
@@ -465,26 +504,32 @@ def _bo_pend_out(p):
     d = 1 if p["side"] == "MUA" else -1
     lim, rk = p["limit"], p["risk"]
     return {"side": p["side"], "limit": r2(lim), "sl": r2(p["sl"]), "risk": r2(rk), "be": r2(lim + d * BE_R * rk),
-            "tp1": r2(lim + d * BO_TP1_R * rk), "trail": r2(lim + d * BO_TRAIL_START * rk), "tp": r2(lim + d * BO_TP_R * rk) if BO_TP_R else None,
+            "tp1": r2(lim + d * BO_TP1_R * rk), "trail": r2(lim + d * p.get("trail_r", BO_TRAIL_START) * rk), "tp": r2(lim + d * BO_TP_R * rk) if BO_TP_R else None,
             "close": r2(p["close"]), "t_sig": iso(p["t_sig"]), "t_exp": iso(p["t_exp"]),
-            "id": f"BOP-{p['side']}-{int(p['t_sig'].timestamp())}"}
+            "id": p["id"]}
 
 
-def bo_build(h1, h4tr_all, now, cancelled=None):
-    H1, H4 = pd.Timedelta(hours=1), pd.Timedelta(hours=4)
-    h4tr_h1 = closed_on(h4tr_all, H4, h1.index).fillna("Đi ngang")
-    side, risk, cap, dhi, dlo = bo_setups(h1, h4tr_h1)
+def bo_build(h1, h4tr_all, now, cancelled=None, C=None, h1_ref=None):
+    """h1: nến khung tín hiệu của hệ (H1 cho Hệ 2, M30 cho Hệ 3); h1_ref: nến H1 dài (cho xu hướng D, H1)."""
+    C = C or BOOKS["bo"]
+    H1, H4, tfn, look, maxp = C["tf"], pd.Timedelta(hours=4), C["tfn"], C["look"], C["max_pos"]
+    href = h1 if h1_ref is None else h1_ref
+    h4tr_h1 = closed_on(h4tr_all, H4, h1.index + C["shift"]).fillna("Đi ngang")
+    h4tr_h1.index = h1.index
+    side, risk, cap, dhi, dlo = bo_setups(h1, h4tr_h1, C, href)
     i_h = last_closed(h1, H1, now)
-    side[i_h + 1:] = 0  # nến H1 chưa đóng thì chưa có tín hiệu
-    trades, poss, pend, dropped = bo_backtest(h1, side, risk, cap, cancelled=cancelled, i_closed=i_h)
+    side[i_h + 1:] = 0  # nến chưa đóng thì chưa có tín hiệu
+    trades, poss, pend, dropped = bo_backtest(h1, side, risk, cap, cancelled=cancelled, i_closed=i_h, C=C)
     last = h1.iloc[i_h]
     opens = [{**trade_out({**p, "sl": p["sl0"]}), "be_hit": bool(p["t1"]), "half": bool(p["half"]),
-              "trailing": bool(p["mx"] >= BO_TRAIL_START), "sl_now": r2(p["sl"]),
-              "id": f"BO-{p['side']}-{int(p['t_in'].timestamp())}"} for p in poss]
+              "trailing": bool(p["mx"] >= C["trail"]), "sl_now": r2(p["sl"]),
+              "id": f"{C['pfx']}-{p['side']}-{int(p['t_in'].timestamp())}"} for p in poss]
     open_pos = opens[0] if opens else None
     fresh = opens[-1] if poss and poss[-1]["t_in"] >= h1.index[max(i_h - 1, 0)] else None
     pending = _bo_pend_out(pend) if pend else None
     t4 = h4tr_h1.iloc[i_h]
+    dtr_all, dgap_all = bo_dtrend(href, h1.index + C["shift"], gap=True)
+    dnow, gnow = int(dtr_all[i_h]), dgap_all[i_h]
     if pending:
         status = (f"Lệnh chờ {pending['side']} LIMIT {pending['limit']} (SL {pending['sl']}, {pending['risk']} giá), "
                   f"hiệu lực tới {pending['t_exp'][11:16]}.")
@@ -492,26 +537,33 @@ def bo_build(h1, h4tr_all, now, cancelled=None):
         status = ""
     if opens:
         status += (" " if status else "") + "Đang giữ " + " và ".join(f"tín hiệu {o['side']} từ {o['entry']}" for o in opens) + "."
-        if len(opens) < BO_MAX_POS and not pending:
+        if len(opens) < maxp and not pending:
             status += (" Có thể nhồi thêm 1 tín hiệu cùng chiều nếu SL mới không vượt qua giá vào tín hiệu đầu." if all(o["be_hit"] for o in opens)
                        else " Tín hiệu nhồi chỉ vào khi mọi tín hiệu đang giữ đã dời SL về giá vào.")
     elif not pending:
-        dnow = int(bo_dtrend(h1)[i_h])
-        if t4 in ("Tăng", "Giảm") and dnow != (1 if t4 == "Tăng" else -1):
+        want = 1 if t4 == "Tăng" else -1 if t4 == "Giảm" else 0
+        h1now = int(bo_h1trend(href, h1.index + C["shift"])[i_h]) if C["h1f"] else want
+        if want and dnow != want:
             status = f"H4 {t4.lower()} nhưng khung D {'tăng' if dnow == 1 else 'giảm'} (EMA20/EMA50): đứng ngoài, chờ 2 khung cùng chiều."
+        elif want and C["dmin"] is not None and not (want * gnow >= C["dmin"]):
+            status = (f"H4 và D cùng {t4.lower()} nhưng xu hướng D chưa đủ mạnh (EMA20 cách EMA50 {abs(gnow):.1f} ATR ngày, "
+                      f"cần ≥ {C['dmin']:g}): đứng ngoài.")
+        elif want and h1now != want:
+            status = f"H4 và D {t4.lower()} nhưng H1 đang ngược chiều (EMA20/EMA50 H1): chờ H1 cùng chiều."
         elif t4 == "Tăng":
-            status = f"H4 tăng: chờ nến H1 đóng cửa trên đỉnh 20 nến {r2(h1['high'].iloc[i_h - BO_LOOK + 1:i_h + 1].max())} để MUA."
+            status = f"H4 tăng: chờ nến {tfn} đóng cửa trên đỉnh {look} nến {r2(h1['high'].iloc[i_h - look + 1:i_h + 1].max())} để MUA."
         elif t4 == "Giảm":
-            status = f"H4 giảm: chờ nến H1 đóng cửa dưới đáy 20 nến {r2(h1['low'].iloc[i_h - BO_LOOK + 1:i_h + 1].min())} để BÁN."
+            status = f"H4 giảm: chờ nến {tfn} đóng cửa dưới đáy {look} nến {r2(h1['low'].iloc[i_h - look + 1:i_h + 1].min())} để BÁN."
         else:
             status = "H4 đi ngang: đứng ngoài."
     recent_drop = [{**_bo_pend_out(p), "why": p["why"], "t_end": iso(p["t_end"])} for p in dropped[-3:]]
-    return {"name": "Phá đỉnh/đáy 20 nến H1 theo H4", "status": status, "trend": t4, "open": open_pos, "opens": opens, "fresh": fresh,
-            "pending": pending, "dropped": recent_drop, "max_pos": BO_MAX_POS,
+    return {"name": f"Phá đỉnh/đáy {look} nến {tfn} theo H4", "tag": C["tag"], "tfn": tfn, "look": look,
+            "status": status, "trend": t4, "open": open_pos, "opens": opens, "fresh": fresh,
+            "pending": pending, "dropped": recent_drop, "max_pos": maxp,
             "stats": stats(trades), "trades": [trade_out(x) for x in trades[-30:]][::-1],
             "atr_h1": r2(last["atr"]), "risk_now": r2(min(BO_ATR * last["atr"], float(bo_cap(last["close"])))),
-            "cap_now": r2(float(bo_cap(last["close"]))), "trail_r": BO_TRAIL_START, "atr_k": BO_ATR, "tp_r": BO_TP_R, "tp1_r": BO_TP1_R, "d_trend": int(bo_dtrend(h1)[i_h]),
-            "wait": BO_WAIT}
+            "cap_now": r2(float(bo_cap(last["close"]))), "trail_r": C["trail"], "atr_k": BO_ATR, "tp_r": BO_TP_R, "tp1_r": BO_TP1_R, "d_trend": dnow,
+            "d_gap": r2(gnow), "d_min": C["dmin"], "wait": BO_WAIT}
 
 
 def stats(trades):
@@ -620,6 +672,8 @@ def build(h1_raw, m15_raw, meta, cancelled=None):
                         if parts else f"H4 {t4.lower()}: chưa có {w} nào để chờ quét.")
     s = stats(trades)
     bo = bo_build(h1, h4tr_all, now, cancelled)
+    m30 = add_ind(m15_raw.resample("30min", origin="epoch").agg(OHLC).dropna())
+    b3 = bo_build(m30, h4tr_all, now, cancelled, BOOKS["m30"], h1_ref=h1)
     return {
         "generated_at": datetime.now(VN_TZ).strftime("%Y-%m-%dT%H:%M"),
         "symbol": "XAUUSD", "demo": meta["source"] == "MÔ PHỎNG", **meta,
@@ -629,7 +683,7 @@ def build(h1_raw, m15_raw, meta, cancelled=None):
         "piv": piv, "fresh": fresh, "open": open_pos, "stats": s,
         "rr": {"be": BE_R, "trail": TRAIL_START, "gap": TRAIL_GAP, "tp": TP_R, "min_risk": MIN_RISK_USD, "max_risk": MAX_RISK_USD},
         "trades": [trade_out(x) for x in trades[-30:]][::-1],
-        "bo": bo,
+        "bo": bo, "m30": b3,
         "m15": bars(m15, CHART["m15"]), "h1": bars(h1, CHART["h1"]), "h4": bars(h4, CHART["h4"]),
     }
 
@@ -684,69 +738,73 @@ def telegram(data, prev):
         msgs.append((f["id"], f"{icon} XAUUSD {f['side']} {f['entry']} (vào ngay) · {f.get('kind')} tại {f.get('liq')}\n"
                      f"Dừng lỗ: {f['sl']}\nTới {f['be']} (1:1): dời SL về giá vào\nTới {f.get('trail')} (1:{TRAIL_START:g}): kéo SL cách {TRAIL_GAP:g}R\n"
                      f"Chốt tối đa (1:{TP_R:g}): {f['tp']}\nH4 {data['tf']['H4']}. Không phải khuyến nghị đầu tư."))
-    b = data.get("bo") or {}
-    bo_opens = b.get("opens") or ([b["open"]] if b.get("open") else [])
-    now_vn = datetime.now(VN_TZ).replace(tzinfo=None)
-    tp1r, tpr = b.get("tp1_r", BO_TP1_R), b.get("tp_r", BO_TP_R)
     foot = "Giá có thể lệch vài giá so với sàn của bạn: đặt theo khoảng cách trong ngoặc tính từ giá bạn khớp.\nKhông phải khuyến nghị đầu tư."
+    now_vn = datetime.now(VN_TZ).replace(tzinfo=None)
+    for bkey, C in BOOKS.items():
+        b = data.get(bkey) or {}
+        TG, TFN, TRS = C["tag"], C["tfn"], C["trail"]
+        bo_opens = b.get("opens") or ([b["open"]] if b.get("open") else [])
+        tp1r, tpr = b.get("tp1_r", BO_TP1_R), b.get("tp_r", BO_TP_R)
 
-    def plan(side, e, sl, rk):
-        sg, tg = ("+", "−") if side == "BÁN" else ("−", "+")  # hướng SL / hướng lãi so với giá vào
-        d = 1 if side == "MUA" else -1
-        return (f"Vào 2 lệnh bằng nhau (vd. 2 × 0,01 lot), cùng dừng lỗ {r2(sl)} (giá vào {sg}{rk:.1f})\n"
-                f"• Lệnh 1: chốt {r2(e + d * tp1r * rk)} (1:{tp1r:g}, giá vào {tg}{tp1r * rk:.1f})\n"
-                + (f"• Lệnh 2: chốt {r2(e + d * tpr * rk)} (1:{tpr:g}, giá vào {tg}{tpr * rk:.1f}), kéo SL theo giá\n" if tpr else
-                 "• Lệnh 2: KHÔNG đặt TP, giữ tới khi chạm SL đã kéo theo giá (ôm sóng dài)\n")
-                + f"Tới {r2(e + d * BE_R * rk)} (1:1, giá vào {tg}{rk:.1f}): dời SL cả 2 lệnh về giá vào\n"
-                f"Từ {r2(e + d * BO_TRAIL_START * rk)} (1:{BO_TRAIL_START:g}): kéo SL lệnh 2 cách mức lãi cao nhất {TRAIL_GAP:g}R\n")
+        def plan(side, e, sl, rk, TRS=TRS):
+            sg, tg = ("+", "−") if side == "BÁN" else ("−", "+")  # hướng SL / hướng lãi so với giá vào
+            d = 1 if side == "MUA" else -1
+            return (f"Vào 2 lệnh bằng nhau (vd. 2 × 0,01 lot), cùng dừng lỗ {r2(sl)} (giá vào {sg}{rk:.1f})\n"
+                    f"• Lệnh 1: chốt {r2(e + d * tp1r * rk)} (1:{tp1r:g}, giá vào {tg}{tp1r * rk:.1f})\n"
+                    + (f"• Lệnh 2: chốt {r2(e + d * tpr * rk)} (1:{tpr:g}, giá vào {tg}{tpr * rk:.1f}), kéo SL theo giá\n" if tpr else
+                     "• Lệnh 2: KHÔNG đặt TP, giữ tới khi chạm SL đã kéo theo giá (ôm sóng dài)\n")
+                    + f"Tới {r2(e + d * BE_R * rk)} (1:1, giá vào {tg}{rk:.1f}): dời SL cả 2 lệnh về giá vào\n"
+                    f"Từ {r2(e + d * TRS * rk)} (1:{TRS:g}): kéo SL lệnh 2 cách mức lãi cao nhất {TRAIL_GAP:g}R\n")
 
-    pd_ = b.get("pending")
-    if pd_ and pd_["id"] not in sent and now_vn < datetime.fromisoformat(pd_["t_exp"]):
-        icon = "🟢" if pd_["side"] == "MUA" else "🔴"
-        msgs.append((pd_["id"], f"⏳{icon} [Hệ 2 · LỆNH CHỜ] XAUUSD {pd_['side']} LIMIT {pd_['limit']}\n"
-                     f"Nến H1 phá {'đỉnh' if pd_['side'] == 'MUA' else 'đáy'} tại {pd_['close']} nhưng SL theo ATR quá xa, nên chờ giá hồi về {pd_['limit']} "
-                     f"để SL chỉ {pd_['risk']} giá.\n" + plan(pd_["side"], pd_["limit"], pd_["sl"], pd_["risk"])
-                     + f"⌛ Huỷ lệnh chờ nếu chưa khớp trước {pd_['t_exp'][11:16]} {pd_['t_exp'][8:10]}/{pd_['t_exp'][5:7]}, "
-                     f"hoặc giá chạm {pd_['sl']} trước.\nKhông phải khuyến nghị đầu tư."))
-    for x in b.get("dropped") or []:  # lệnh chờ đã báo mà không khớp: báo huỷ
-        if x["id"] in sent and f"{x['id']}-x" not in sent:
-            msgs.append((f"{x['id']}-x", f"❌ [Hệ 2] HUỶ lệnh chờ {x['side']} LIMIT {x['limit']} XAUUSD: {x['why']}."))
-    for bf in bo_opens:  # tín hiệu đang mở mà chưa báo (vd. lượt chạy bị trễ) cũng được báo, nếu vào trong 4 giờ gần đây
-        if bf["id"] in sent or now_vn - datetime.fromisoformat(bf["t_in"]) > timedelta(hours=4):
-            continue
-        icon = "🟢" if bf["side"] == "MUA" else "🔴"
-        rk = abs(bf["entry"] - bf["sl"])
-        k = next((j for j, o in enumerate(bo_opens) if o is bf), 0)
-        nth = f" · NHỒI lần {k} (các tín hiệu trước đã hoà vốn)" if k > 0 else ""
-        if bf.get("kind") == "Lệnh chờ":
-            pid = f"BOP-{bf['side']}-{int(datetime.fromisoformat(bf['t_sig']).replace(tzinfo=VN_TZ).timestamp())}"
-            head = (f"✅{icon} [Hệ 2{nth}] XAUUSD ĐÃ KHỚP lệnh chờ {bf['side']} {bf['entry']}\n" if pid in sent else
-                    f"{icon} [Hệ 2 · lệnh chờ đã khớp{nth}] XAUUSD {bf['side']} {bf['entry']}\n")
-        else:
-            head = f"{icon} [Hệ 2 · Phá đỉnh/đáy H1{nth}] XAUUSD {bf['side']} ~{bf['entry']} (vào ngay theo giá hiện tại)\n"
-        msgs.append((bf["id"], head + plan(bf["side"], bf["entry"], bf["sl"], rk) + foot))
-    for bo_open in bo_opens:  # tín hiệu đang chạy: báo dời SL hoà vốn, lệnh 1 chốt, và mỗi lần SL lệnh 2 được kéo lên
-        oid, d = bo_open["id"], 1 if bo_open["side"] == "MUA" else -1
-        risk = abs(bo_open["entry"] - bo_open["sl"]) or 1
-        locked = d * (bo_open["sl_now"] - bo_open["entry"]) / risk
-        if bo_open.get("be_hit") and f"{oid}-be" not in sent:
-            more = " Bot có thể báo thêm 1 tín hiệu cùng chiều nếu có tín hiệu mới." if len(bo_opens) < b.get("max_pos", 1) else ""
-            msgs.append((f"{oid}-be", f"🛡️ [Hệ 2] XAUUSD {bo_open['side']} {bo_open['entry']} đã chạy 1:1 (tới {bo_open['be']}).\n"
-                         f"➡️ DỜI SL CẢ 2 LỆNH VỀ GIÁ VÀO {bo_open['entry']}: nếu giá quay đầu, thoát hoà vốn thay vì lỗ.{more}"))
-        if bo_open.get("half") and f"{oid}-tp1" not in sent:
-            msgs.append((f"{oid}-tp1", f"🎯 [Hệ 2] XAUUSD {bo_open['side']} {bo_open['entry']}: LỆNH 1 CHỐT {bo_open.get('tp1')} (+{tp1r:g}R).\n"
-                         f"Lệnh 2 giữ tiếp, SL đang ở {bo_open['sl_now']}, " + (f"chốt hẳn ở {bo_open['tp']} (1:{tpr:g})." if tpr else "không đặt TP, kéo SL theo giá.")))
-        step = int(math.floor(locked + 1e-9))
-        if bo_open.get("trailing") and step >= 1 and f"{oid}-lock{step}" not in sent:
-            msgs.append((f"{oid}-lock{step}", f"💰 [Hệ 2] XAUUSD {bo_open['side']} {bo_open['entry']}: KÉO SL LỆNH 2 LÊN {bo_open['sl_now']}\n"
-                         f"SL mới đã khoá lãi khoảng +{locked:.1f}R ({abs(bo_open['sl_now'] - bo_open['entry']):.1f} giá). " + (f"Chốt hẳn ở {bo_open['tp']}." if bo_open.get("tp") else "Không đặt TP, tiếp tục kéo SL.")))
-    pb = (prev or {}).get("bo") or {}
-    prev_in = {o["t_in"] for o in (pb.get("opens") or ([pb["open"]] if pb.get("open") else []))}
-    for t in b.get("trades", [])[:4]:
-        key = f"x-bo-{t['side']}-{t['t_in']}"
-        if key not in sent and t["t_in"] in prev_in:
-            msgs.append((key, f"⚪ [Hệ 2] Đóng tín hiệu {t['side']} XAUUSD vào {t['entry']}: {t['reason']} tại {t['exit']} "
-                              f"(lệnh 1 {t.get('r1', t['r']):+}R, lệnh 2 {t.get('r2', t['r']):+}R)"))
+        pd_ = b.get("pending")
+        if pd_ and pd_["id"] not in sent and now_vn < datetime.fromisoformat(pd_["t_exp"]):
+            icon = "🟢" if pd_["side"] == "MUA" else "🔴"
+            msgs.append((pd_["id"], f"⏳{icon} [{TG} · LỆNH CHỜ] XAUUSD {pd_['side']} LIMIT {pd_['limit']}\n"
+                         f"Nến {TFN} phá {'đỉnh' if pd_['side'] == 'MUA' else 'đáy'} tại {pd_['close']} nhưng SL theo ATR quá xa, nên chờ giá hồi về {pd_['limit']} "
+                         f"để SL chỉ {pd_['risk']} giá.\n" + plan(pd_["side"], pd_["limit"], pd_["sl"], pd_["risk"])
+                         + f"⌛ Huỷ lệnh chờ nếu chưa khớp trước {pd_['t_exp'][11:16]} {pd_['t_exp'][8:10]}/{pd_['t_exp'][5:7]}, "
+                         f"hoặc giá chạm {pd_['sl']} trước.\nKhông phải khuyến nghị đầu tư."))
+        for x in b.get("dropped") or []:  # lệnh chờ đã báo mà không khớp: báo huỷ
+            if x["id"] in sent and f"{x['id']}-x" not in sent:
+                msgs.append((f"{x['id']}-x", f"❌ [{TG}] HUỶ lệnh chờ {x['side']} LIMIT {x['limit']} XAUUSD: {x['why']}."))
+        for bf in bo_opens:  # tín hiệu đang mở mà chưa báo (vd. lượt chạy bị trễ) cũng được báo, nếu vào trong 4 giờ gần đây
+            if bf["id"] in sent or now_vn - datetime.fromisoformat(bf["t_in"]) > timedelta(hours=4):
+                continue
+            icon = "🟢" if bf["side"] == "MUA" else "🔴"
+            rk = abs(bf["entry"] - bf["sl"])
+            k = next((j for j, o in enumerate(bo_opens) if o is bf), 0)
+            nth = f" · NHỒI lần {k} (các tín hiệu trước đã hoà vốn)" if k > 0 else ""
+            if bf.get("kind") == "Lệnh chờ":
+                pid = f"{C['pfx']}P-{bf['side']}-{int(datetime.fromisoformat(bf['t_sig']).replace(tzinfo=VN_TZ).timestamp())}"
+                head = (f"✅{icon} [{TG}{nth}] XAUUSD ĐÃ KHỚP lệnh chờ {bf['side']} {bf['entry']}\n" if pid in sent else
+                        f"{icon} [{TG} · lệnh chờ đã khớp{nth}] XAUUSD {bf['side']} {bf['entry']}\n")
+            else:
+                head = f"{icon} [{TG} · Phá đỉnh/đáy {TFN}{nth}] XAUUSD {bf['side']} ~{bf['entry']} (vào ngay theo giá hiện tại)\n"
+            msgs.append((bf["id"], head + plan(bf["side"], bf["entry"], bf["sl"], rk) + foot))
+        for bo_open in bo_opens:  # tín hiệu đang chạy: báo dời SL hoà vốn, lệnh 1 chốt, và mỗi lần SL lệnh 2 được kéo lên
+            oid, d = bo_open["id"], 1 if bo_open["side"] == "MUA" else -1
+            if bkey != "bo" and oid not in sent:  # hệ mới: không báo quản lý lệnh cho tín hiệu chưa từng báo vào
+                continue
+            risk = abs(bo_open["entry"] - bo_open["sl"]) or 1
+            locked = d * (bo_open["sl_now"] - bo_open["entry"]) / risk
+            if bo_open.get("be_hit") and f"{oid}-be" not in sent:
+                more = " Bot có thể báo thêm 1 tín hiệu cùng chiều nếu có tín hiệu mới." if len(bo_opens) < b.get("max_pos", 1) else ""
+                msgs.append((f"{oid}-be", f"🛡️ [{TG}] XAUUSD {bo_open['side']} {bo_open['entry']} đã chạy 1:1 (tới {bo_open['be']}).\n"
+                             f"➡️ DỜI SL CẢ 2 LỆNH VỀ GIÁ VÀO {bo_open['entry']}: nếu giá quay đầu, thoát hoà vốn thay vì lỗ.{more}"))
+            if bo_open.get("half") and f"{oid}-tp1" not in sent:
+                msgs.append((f"{oid}-tp1", f"🎯 [{TG}] XAUUSD {bo_open['side']} {bo_open['entry']}: LỆNH 1 CHỐT {bo_open.get('tp1')} (+{tp1r:g}R).\n"
+                             f"Lệnh 2 giữ tiếp, SL đang ở {bo_open['sl_now']}, " + (f"chốt hẳn ở {bo_open['tp']} (1:{tpr:g})." if tpr else "không đặt TP, kéo SL theo giá.")))
+            step = int(math.floor(locked + 1e-9))
+            if bo_open.get("trailing") and step >= 1 and f"{oid}-lock{step}" not in sent:
+                msgs.append((f"{oid}-lock{step}", f"💰 [{TG}] XAUUSD {bo_open['side']} {bo_open['entry']}: KÉO SL LỆNH 2 LÊN {bo_open['sl_now']}\n"
+                             f"SL mới đã khoá lãi khoảng +{locked:.1f}R ({abs(bo_open['sl_now'] - bo_open['entry']):.1f} giá). " + (f"Chốt hẳn ở {bo_open['tp']}." if bo_open.get("tp") else "Không đặt TP, tiếp tục kéo SL.")))
+        pb = (prev or {}).get(bkey) or {}
+        prev_in = {o["t_in"] for o in (pb.get("opens") or ([pb["open"]] if pb.get("open") else []))}
+        for t in b.get("trades", [])[:4]:
+            key = f"x-{bkey}-{t['side']}-{t['t_in']}"
+            if key not in sent and t["t_in"] in prev_in:
+                msgs.append((key, f"⚪ [{TG}] Đóng tín hiệu {t['side']} XAUUSD vào {t['entry']}: {t['reason']} tại {t['exit']} "
+                                  f"(lệnh 1 {t.get('r1', t['r']):+}R, lệnh 2 {t.get('r2', t['r']):+}R)"))
     for t in (data["trades"][:3] if he1 else []):
         key = f"x-{t['side']}-{t['t_in']}"
         if key not in sent and (prev or {}).get("open") and prev["open"]["t_in"] == t["t_in"]:
@@ -756,7 +814,7 @@ def telegram(data, prev):
         if _send(text):
             sent.add(key)
             order.append(key)
-            if key.startswith("BOP-") and key.endswith("-x"):  # nhớ lúc báo huỷ: lượt sau giữ nguyên là huỷ từ thời điểm này
+            if key.split("-", 1)[0] in ("BOP", "M3P") and key.endswith("-x"):  # nhớ lúc báo huỷ: lượt sau giữ nguyên là huỷ từ thời điểm này
                 data.setdefault("bo_cancel", {})[key[:-2]] = pd.Timestamp.now(tz="UTC").isoformat()
     data["tg_sent"] = order[-200:]
     data["bo_cancel"] = dict(list(data.get("bo_cancel", {}).items())[-50:])
@@ -795,6 +853,8 @@ def main():
     print(f"Mới: {data['fresh']} | đang mở: {data['open']}")
     b = data["bo"]
     print(f"Hệ 2: {b['status']} | mở: {b['open']} | thống kê: {b['stats']}")
+    b = data["m30"]
+    print(f"Hệ 3 M30: {b['status']} | mở: {b['open']} | thống kê: {b['stats']}")
     print(f"Backtest M15 từ {s.get('from')}: {s['n']} lệnh, thắng {s.get('win')}%, TB {s.get('avg_r')}R, "
           f"tổng {s.get('total_r')}R, PF {s.get('pf')}, sụt giảm {s.get('max_dd_r')}R")
 
