@@ -400,12 +400,13 @@ def bo_backtest(h1, side, risk, cap, start=500, cancelled=frozenset(), i_closed=
                       "mx": 0.0, "t1": False, "half": False})
 
     for i in range(start, len(h1)):
-        if pend and (t[i] >= pend["t_exp"] or pend["id"] in cancelled):  # hết hạn theo giờ: nến mở từ lúc hết hạn không được khớp
-            dropped.append({**pend, "t_end": t[i], "why": "hết hạn" if t[i] >= pend["t_exp"] else "đã báo huỷ"})
+        if pend and t[i] >= pend["t_exp"]:  # hết hạn theo giờ: nến mở từ lúc hết hạn không được khớp
+            dropped.append({**pend, "t_end": t[i], "why": "hết hạn"})
             pend = None
         if pend:
             d, lim, slp = pend["d"], pend["limit"], pend["sl"]
-            if (lo[i] <= lim if d == 1 else hi[i] >= lim) and len(opens) < BO_MAX_POS and \
+            # lệnh chờ đã báo huỷ: không bao giờ khớp, nhưng vẫn giữ chỗ tới hết hạn để không sinh tín hiệu mới "quá khứ" chưa từng báo
+            if pend["id"] not in cancelled and (lo[i] <= lim if d == 1 else hi[i] >= lim) and len(opens) < BO_MAX_POS and \
                     all(p["d"] * (p["sl"] - p["entry"]) >= 0 for p in opens):
                 if can_add(d, lim, abs(lim - slp)):
                     add(d, lim, abs(lim - slp), i, pend["t_sig"], "Lệnh chờ")
