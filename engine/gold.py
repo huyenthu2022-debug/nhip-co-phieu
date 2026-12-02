@@ -328,13 +328,14 @@ def backtest(m15, side, lvl, kind, risk, start=200):
 #   - Lệnh 2 tới 1:1 dời SL về giá vào, từ 1:4 kéo SL cách mức lãi cao nhất 1,5R, chốt hẳn ở 1:8.
 # Tối đa 2 tín hiệu cùng lúc: tín hiệu nhồi phải cùng chiều, tín hiệu đầu đã hoà vốn, SL nhồi không vượt giá vào tín hiệu đầu.
 # Lọc khung D (từ 02/12/2026): chỉ MUA khi EMA20 D > EMA50 D, chỉ BÁN khi EMA20 D < EMA50 D.
+# Bỏ chốt 1:8 của lệnh 2 (02/12/2026), kiểm định M5: 2021–2024 +41R (hệ số 1,48); 2024–2026 +109R (2,81), so với +40R / +106R khi chốt 1:8.
 # Kiểm định trên nến M5 (sau phí): 2021–2024 +40R (hệ số 1,46, sụt 10R) so với +27R khi không lọc; 2024–2026 +106R (2,76) so với +110R (2,57).
 # Kiểm định cũ (trước lọc D, sau phí, R tính trung bình 2 lệnh): 2021–2024 (vàng đi ngang) 228 tín hiệu, +37R, hệ số 1,35, sụt 8R;
 # 2024–2026 (vàng tăng mạnh) 178 tín hiệu, +124R, hệ số 2,83, sụt 11R. Bản cũ (PR #9) ở 2021–2024: −81R.
 BO_LOOK, BO_ATR = 20, 2.5
 BO_MAX_RISK, BO_CAP_REF, BO_HARD_CAP = 25.0, 3600.0, 30.0  # trần SL 25 giá ở vàng 3.600, tối đa tuyệt đối 30 giá
 BO_WAIT = 4                  # lệnh chờ hiệu lực 4 nến H1
-BO_TP1_R, BO_TP_R = 2.5, 8.0  # lệnh 1 chốt 1:2,5; lệnh 2 chốt hẳn 1:8
+BO_TP1_R, BO_TP_R = 2.5, None  # lệnh 1 chốt 1:2,5; lệnh 2 không chốt cố định, chỉ thoát khi chạm SL đã kéo (từ 02/12/2026, trước là 1:8)
 BO_TRAIL_START = 4.0          # lệnh 2 bắt đầu kéo SL từ 1:4 (Hệ 1 vẫn 3R)
 BO_MAX_POS = 2
 
@@ -391,7 +392,7 @@ def bo_backtest(h1, side, risk, cap, start=500):
     def add(d, e, rk, i, t_sig, kind):
         opens.append({"d": d, "side": "MUA" if d == 1 else "BÁN", "entry": e, "risk": rk, "sl": e - d * rk, "sl0": e - d * rk,
                       "be": e + d * BE_R * rk, "trail": e + d * BO_TRAIL_START * rk, "tp1": e + d * BO_TP1_R * rk,
-                      "tp": e + d * BO_TP_R * rk, "tpr": BO_TP_R, "t_in": t[i], "t_sig": t_sig, "kind": kind,
+                      "tp": e + d * BO_TP_R * rk if BO_TP_R else None, "tpr": BO_TP_R, "t_in": t[i], "t_sig": t_sig, "kind": kind,
                       "mx": 0.0, "t1": False, "half": False})
 
     for i in range(start, len(h1)):
@@ -417,7 +418,7 @@ def bo_backtest(h1, side, risk, cap, start=500):
                 continue
             if not pos["half"] and fav >= BO_TP1_R:
                 pos["half"], pos["t_half"] = True, t[i]
-            if pos["half"] and fav >= BO_TP_R:
+            if pos["half"] and BO_TP_R and fav >= BO_TP_R:
                 trades.append(_bo_close(pos, t[i], pos["tp"], BO_TP_R, f"Chốt 1:{BO_TP_R:g}"))
                 continue
             pos["mx"] = max(pos["mx"], fav)
@@ -447,7 +448,7 @@ def _bo_pend_out(p):
     d = 1 if p["side"] == "MUA" else -1
     lim, rk = p["limit"], p["risk"]
     return {"side": p["side"], "limit": r2(lim), "sl": r2(p["sl"]), "risk": r2(rk), "be": r2(lim + d * BE_R * rk),
-            "tp1": r2(lim + d * BO_TP1_R * rk), "trail": r2(lim + d * BO_TRAIL_START * rk), "tp": r2(lim + d * BO_TP_R * rk),
+            "tp1": r2(lim + d * BO_TP1_R * rk), "trail": r2(lim + d * BO_TRAIL_START * rk), "tp": r2(lim + d * BO_TP_R * rk) if BO_TP_R else None,
             "close": r2(p["close"]), "t_sig": iso(p["t_sig"]), "t_exp": iso(p["t_exp"]),
             "id": f"BOP-{p['side']}-{int(p['t_sig'].timestamp())}"}
 
@@ -677,8 +678,9 @@ def telegram(data, prev):
         d = 1 if side == "MUA" else -1
         return (f"Vào 2 lệnh bằng nhau (vd. 2 × 0,01 lot), cùng dừng lỗ {r2(sl)} (giá vào {sg}{rk:.1f})\n"
                 f"• Lệnh 1: chốt {r2(e + d * tp1r * rk)} (1:{tp1r:g}, giá vào {tg}{tp1r * rk:.1f})\n"
-                f"• Lệnh 2: chốt {r2(e + d * tpr * rk)} (1:{tpr:g}, giá vào {tg}{tpr * rk:.1f}), kéo SL theo giá\n"
-                f"Tới {r2(e + d * BE_R * rk)} (1:1, giá vào {tg}{rk:.1f}): dời SL cả 2 lệnh về giá vào\n"
+                + (f"• Lệnh 2: chốt {r2(e + d * tpr * rk)} (1:{tpr:g}, giá vào {tg}{tpr * rk:.1f}), kéo SL theo giá\n" if tpr else
+                 "• Lệnh 2: KHÔNG đặt TP, giữ tới khi chạm SL đã kéo theo giá (ôm sóng dài)\n")
+                + f"Tới {r2(e + d * BE_R * rk)} (1:1, giá vào {tg}{rk:.1f}): dời SL cả 2 lệnh về giá vào\n"
                 f"Từ {r2(e + d * BO_TRAIL_START * rk)} (1:{BO_TRAIL_START:g}): kéo SL lệnh 2 cách mức lãi cao nhất {TRAIL_GAP:g}R\n")
 
     pd_ = b.get("pending")
@@ -715,11 +717,11 @@ def telegram(data, prev):
                          f"➡️ DỜI SL CẢ 2 LỆNH VỀ GIÁ VÀO {bo_open['entry']}: nếu giá quay đầu, thoát hoà vốn thay vì lỗ.{more}"))
         if bo_open.get("half") and f"{oid}-tp1" not in sent:
             msgs.append((f"{oid}-tp1", f"🎯 [Hệ 2] XAUUSD {bo_open['side']} {bo_open['entry']}: LỆNH 1 CHỐT {bo_open.get('tp1')} (+{tp1r:g}R).\n"
-                         f"Lệnh 2 giữ tiếp, SL đang ở {bo_open['sl_now']}, chốt hẳn ở {bo_open['tp']} (1:{tpr:g})."))
+                         f"Lệnh 2 giữ tiếp, SL đang ở {bo_open['sl_now']}, " + (f"chốt hẳn ở {bo_open['tp']} (1:{tpr:g})." if tpr else "không đặt TP, kéo SL theo giá.")))
         step = int(math.floor(locked + 1e-9))
         if bo_open.get("trailing") and step >= 1 and f"{oid}-lock{step}" not in sent:
             msgs.append((f"{oid}-lock{step}", f"💰 [Hệ 2] XAUUSD {bo_open['side']} {bo_open['entry']}: KÉO SL LỆNH 2 LÊN {bo_open['sl_now']}\n"
-                         f"SL mới đã khoá lãi khoảng +{locked:.1f}R ({abs(bo_open['sl_now'] - bo_open['entry']):.1f} giá). Chốt hẳn ở {bo_open['tp']}."))
+                         f"SL mới đã khoá lãi khoảng +{locked:.1f}R ({abs(bo_open['sl_now'] - bo_open['entry']):.1f} giá). " + (f"Chốt hẳn ở {bo_open['tp']}." if bo_open.get("tp") else "Không đặt TP, tiếp tục kéo SL.")))
     pb = (prev or {}).get("bo") or {}
     prev_in = {o["t_in"] for o in (pb.get("opens") or ([pb["open"]] if pb.get("open") else []))}
     for t in b.get("trades", [])[:4]:
