@@ -326,7 +326,7 @@ def backtest(m15, side, lvl, kind, risk, start=200):
 # Mỗi tín hiệu vào 2 lệnh bằng nhau (vd. 2 × 0,01 lot):
 #   - Lệnh 1 chốt cố định ở 1:2,5.
 #   - Lệnh 2 tới 1:1 dời SL về giá vào, từ 1:4 kéo SL cách mức lãi cao nhất 1,5R, chốt hẳn ở 1:8.
-# Tối đa 2 tín hiệu cùng lúc: tín hiệu nhồi phải cùng chiều, tín hiệu đầu đã hoà vốn, SL nhồi không vượt giá vào tín hiệu đầu.
+# Tối đa 3 tín hiệu cùng lúc (từ 02/12/2026, trước là 2): tín hiệu nhồi phải cùng chiều, mọi tín hiệu đang giữ đã hoà vốn, SL nhồi không vượt giá vào tín hiệu đầu.
 # Lọc khung D (từ 02/12/2026): chỉ MUA khi EMA20 D > EMA50 D, chỉ BÁN khi EMA20 D < EMA50 D.
 # Bỏ chốt 1:8 của lệnh 2 (02/12/2026), kiểm định M5: 2021–2024 +41R (hệ số 1,48); 2024–2026 +109R (2,81), so với +40R / +106R khi chốt 1:8.
 # Kiểm định trên nến M5 (sau phí): 2021–2024 +40R (hệ số 1,46, sụt 10R) so với +27R khi không lọc; 2024–2026 +106R (2,76) so với +110R (2,57).
@@ -337,7 +337,7 @@ BO_MAX_RISK, BO_CAP_REF, BO_HARD_CAP = 25.0, 3600.0, 30.0  # trần SL 25 giá �
 BO_WAIT = 12                 # lệnh chờ hiệu lực 12 giờ (từ 02/12/2026, trước là 4; M5: +48R/+100R so với +41R/+109R) sau khi nến tín hiệu đóng cửa (tính theo giờ, không theo số nến)
 BO_TP1_R, BO_TP_R = 2.5, None  # lệnh 1 chốt 1:2,5; lệnh 2 không chốt cố định, chỉ thoát khi chạm SL đã kéo (từ 02/12/2026, trước là 1:8)
 BO_TRAIL_START = 4.0          # lệnh 2 bắt đầu kéo SL từ 1:4 (Hệ 1 vẫn 3R)
-BO_MAX_POS = 2
+BO_MAX_POS = 3                # M5 2021–2026: +56R/+118R so với +48R/+100R khi tối đa 2, sụt lớn nhất không đổi
 
 
 def bo_cap(close):
@@ -493,8 +493,8 @@ def bo_build(h1, h4tr_all, now, cancelled=None):
     if opens:
         status += (" " if status else "") + "Đang giữ " + " và ".join(f"tín hiệu {o['side']} từ {o['entry']}" for o in opens) + "."
         if len(opens) < BO_MAX_POS and not pending:
-            status += (" Có thể nhồi thêm 1 tín hiệu cùng chiều nếu SL mới không vượt qua giá vào tín hiệu này." if all(o["be_hit"] for o in opens)
-                       else " Tín hiệu nhồi chỉ vào khi tín hiệu này đã dời SL về giá vào.")
+            status += (" Có thể nhồi thêm 1 tín hiệu cùng chiều nếu SL mới không vượt qua giá vào tín hiệu đầu." if all(o["be_hit"] for o in opens)
+                       else " Tín hiệu nhồi chỉ vào khi mọi tín hiệu đang giữ đã dời SL về giá vào.")
     elif not pending:
         dnow = int(bo_dtrend(h1)[i_h])
         if t4 in ("Tăng", "Giảm") and dnow != (1 if t4 == "Tăng" else -1):
@@ -716,7 +716,8 @@ def telegram(data, prev):
             continue
         icon = "🟢" if bf["side"] == "MUA" else "🔴"
         rk = abs(bf["entry"] - bf["sl"])
-        nth = " · NHỒI (tín hiệu đầu đã hoà vốn)" if len(bo_opens) > 1 and bf is bo_opens[-1] else ""
+        k = next((j for j, o in enumerate(bo_opens) if o is bf), 0)
+        nth = f" · NHỒI lần {k} (các tín hiệu trước đã hoà vốn)" if k > 0 else ""
         if bf.get("kind") == "Lệnh chờ":
             pid = f"BOP-{bf['side']}-{int(datetime.fromisoformat(bf['t_sig']).replace(tzinfo=VN_TZ).timestamp())}"
             head = (f"✅{icon} [Hệ 2{nth}] XAUUSD ĐÃ KHỚP lệnh chờ {bf['side']} {bf['entry']}\n" if pid in sent else

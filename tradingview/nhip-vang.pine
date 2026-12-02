@@ -332,7 +332,7 @@ alertcondition(opened and pos == -1, "Nhịp Vàng BÁN", "XAUUSD BÁN ngay sau 
 // Trần SL 25 giá (ở vàng 3.600, co giãn theo giá), không bao giờ quá 30 giá.
 //   SL trong trần: vào ngay. SL vượt trần: LỆNH CHỜ (limit) cách mức SL đúng bằng trần, hiệu lực 12 giờ; huỷ nếu giá chạm SL trước.
 // Mỗi tín hiệu 2 lệnh bằng nhau: lệnh 1 chốt 1:2,5; lệnh 2 tới 1:1 dời SL về giá vào, từ 1:4 kéo SL cách mức lãi cao nhất 1,5R, không đặt TP (0 = không TP; từ 02/12/2026, trước chốt 1:8).
-// Nhồi tối đa 1 tín hiệu: cùng chiều, tín hiệu đầu đã hoà vốn, SL nhồi không vượt qua giá vào tín hiệu đầu.
+// Nhồi tối đa 2 tín hiệu (tổng 3): cùng chiều, mọi tín hiệu đang giữ đã hoà vốn, SL nhồi không vượt qua giá vào tín hiệu đầu.
 useBo   = input.bool(true, "Hệ 2: phá đỉnh/đáy 20 nến H1 theo H4")
 boAtrK  = input.float(2.5, "Hệ 2: dừng lỗ (số ATR H1)", minval = 0.5, step = 0.25)
 boTp1R  = input.float(2.5, "Hệ 2: lệnh 1 chốt (R)", minval = 0.5, step = 0.25)
@@ -353,8 +353,8 @@ boD = input.bool(true, "Hệ 2: lọc xu hướng khung D (EMA20/EMA50)")
 dUp = request.security(syminfo.tickerid, "D", ta.ema(close, 20)[1] > ta.ema(close, 50)[1], lookahead = barmerge.lookahead_on)
 boCap(float px) => math.min(boMaxSl * px / 3600, boHard)
 
-// Tối đa 2 tín hiệu Hệ 2 cùng lúc: tín hiệu mới chỉ vào khi mọi tín hiệu đang giữ đã dời SL về giá vào (rủi ro mở ≤ 1R)
-boMaxPos = input.int(2, "Hệ 2: số tín hiệu tối đa cùng lúc", minval = 1, maxval = 3)
+// Tối đa 3 tín hiệu Hệ 2 cùng lúc: tín hiệu mới chỉ vào khi mọi tín hiệu đang giữ đã dời SL về giá vào (rủi ro mở ≤ 1R)
+boMaxPos = input.int(3, "Hệ 2: số tín hiệu tối đa cùng lúc", minval = 1, maxval = 5)
 type BoPos
     int   d
     float e
