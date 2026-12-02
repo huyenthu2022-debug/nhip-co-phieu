@@ -317,8 +317,8 @@ def backtest(m15, side, lvl, kind, risk, start=200):
     return trades, pos
 
 
-# ---------- Hệ 2: phá đỉnh/đáy 20 nến H1 theo xu hướng H4 ----------
-# Nến H1 đóng cửa trên đỉnh cao nhất 20 nến H1 trước đó khi H4 tăng: MUA (BÁN ngược lại). Không lọc EMA.
+# ---------- Hệ 2: phá đỉnh/đáy 10 nến H1 theo xu hướng H4 (20 nến trước 02/12/2026) ----------
+# Nến H1 đóng cửa trên đỉnh cao nhất 10 nến H1 trước đó khi H4 tăng: MUA (BÁN ngược lại). Không lọc EMA.
 # Dừng lỗ 2,5 ATR H1 đặt sau mức phá vỡ. Trần SL 25 giá (ở vàng 3.600, co giãn theo giá) và không bao giờ quá 30 giá.
 #   - SL ≤ trần: vào ngay giá đóng cửa.
 #   - SL > trần: giữ nguyên mức SL cấu trúc, đặt LỆNH CHỜ (limit) cách SL đúng bằng trần, hiệu lực 3 giờ sau khi nến tín hiệu đóng cửa (từ 02/12/2026; trước đó 4 rồi 12 giờ);
@@ -332,7 +332,7 @@ def backtest(m15, side, lvl, kind, risk, start=200):
 # Kiểm định trên nến M5 (sau phí): 2021–2024 +40R (hệ số 1,46, sụt 10R) so với +27R khi không lọc; 2024–2026 +106R (2,76) so với +110R (2,57).
 # Kiểm định cũ (trước lọc D, sau phí, R tính trung bình 2 lệnh): 2021–2024 (vàng đi ngang) 228 tín hiệu, +37R, hệ số 1,35, sụt 8R;
 # 2024–2026 (vàng tăng mạnh) 178 tín hiệu, +124R, hệ số 2,83, sụt 11R. Bản cũ (PR #9) ở 2021–2024: −81R.
-BO_LOOK, BO_ATR = 20, 2.5
+BO_LOOK, BO_ATR = 10, 2.5  # M5 2021–2026: 7 tín hiệu/tháng, +209R (sụt 14,9R) so với 5,7/tháng, +193R (9,2R) khi 20 nến
 BO_MAX_RISK, BO_CAP_REF, BO_HARD_CAP = 25.0, 3600.0, 30.0  # trần SL 25 giá ở vàng 3.600, tối đa tuyệt đối 30 giá
 BO_WAIT = 3                  # lệnh chờ hiệu lực 3 giờ sau khi nến tín hiệu đóng cửa, tính theo giờ (02/12/2026; M5 nhồi 3: +193R, sụt 9,2R so với +174R, 12,2R khi 12 giờ)
 BO_TP1_R, BO_TP_R = 2.5, None  # lệnh 1 chốt 1:2,5; lệnh 2 không chốt cố định, chỉ thoát khi chạm SL đã kéo (từ 02/12/2026, trước là 1:8)
@@ -500,13 +500,13 @@ def bo_build(h1, h4tr_all, now, cancelled=None):
         if t4 in ("Tăng", "Giảm") and dnow != (1 if t4 == "Tăng" else -1):
             status = f"H4 {t4.lower()} nhưng khung D {'tăng' if dnow == 1 else 'giảm'} (EMA20/EMA50): đứng ngoài, chờ 2 khung cùng chiều."
         elif t4 == "Tăng":
-            status = f"H4 tăng: chờ nến H1 đóng cửa trên đỉnh 20 nến {r2(h1['high'].iloc[i_h - BO_LOOK + 1:i_h + 1].max())} để MUA."
+            status = f"H4 tăng: chờ nến H1 đóng cửa trên đỉnh {BO_LOOK} nến {r2(h1['high'].iloc[i_h - BO_LOOK + 1:i_h + 1].max())} để MUA."
         elif t4 == "Giảm":
-            status = f"H4 giảm: chờ nến H1 đóng cửa dưới đáy 20 nến {r2(h1['low'].iloc[i_h - BO_LOOK + 1:i_h + 1].min())} để BÁN."
+            status = f"H4 giảm: chờ nến H1 đóng cửa dưới đáy {BO_LOOK} nến {r2(h1['low'].iloc[i_h - BO_LOOK + 1:i_h + 1].min())} để BÁN."
         else:
             status = "H4 đi ngang: đứng ngoài."
     recent_drop = [{**_bo_pend_out(p), "why": p["why"], "t_end": iso(p["t_end"])} for p in dropped[-3:]]
-    return {"name": "Phá đỉnh/đáy 20 nến H1 theo H4", "status": status, "trend": t4, "open": open_pos, "opens": opens, "fresh": fresh,
+    return {"name": f"Phá đỉnh/đáy {BO_LOOK} nến H1 theo H4", "status": status, "trend": t4, "open": open_pos, "opens": opens, "fresh": fresh,
             "pending": pending, "dropped": recent_drop, "max_pos": BO_MAX_POS,
             "stats": stats(trades), "trades": [trade_out(x) for x in trades[-30:]][::-1],
             "atr_h1": r2(last["atr"]), "risk_now": r2(min(BO_ATR * last["atr"], float(bo_cap(last["close"])))),

@@ -228,17 +228,17 @@
     const open = pos ? { side: pos.side, entry: r2j(pos.entry), sl: r2j(pos.sl), be: r2j(pos.be), trail: r2j(pos.trail), tp: r2j(pos.tp), liq: r2j(pos.liq), kind: pos.kind,
       t_in: isoVN(pos.t), id: `${pos.side}-${pos.t}`, be_hit: pos.t1, trailing: pos.mx >= RR.TRAIL, sl_now: r2j(pos.slNow) } : null;
     const fresh = open && pos.t >= m.t[Math.max(last - 3, 0)] ? open : null;
-    // Hệ 2: phá đỉnh/đáy 20 nến H1 theo H4 (giống bo_backtest trong engine)
+    // Hệ 2: phá đỉnh/đáy LOOK (10) nến H1 theo H4 (giống bo_backtest trong engine)
     const bo = (() => {
       // SL 2,5 ATR H1. Trần 25 giá ở vàng 3.600 (co giãn theo giá), tối đa 30 giá. SL vượt trần: lệnh chờ LIMIT cách mức SL đúng bằng trần, hiệu lực 3 giờ sau khi nến tín hiệu đóng cửa.
       // Mỗi tín hiệu 2 lệnh: lệnh 1 chốt 1:2,5; lệnh 2 kéo SL từ 1:4, không đặt TP (từ 02/12/2026, trước chốt 1:8). Tối đa 3 tín hiệu (nhồi an toàn).
       const K = 2.5, TS = 4, TP1 = 2.5, TP2 = null, WAIT = 3, MAXP = 3, cap = c => Math.min(25 * c / 3600, 30);
       const nh = h1.c.length, a1 = atrA(h1), T4h = closedOn(h4, tr4, 14400, h1.t);
-      const hi20 = i => Math.max(...h1.h.slice(i - 20, i)), lo20 = i => Math.min(...h1.l.slice(i - 20, i));
+      const LOOK = 10, hi20 = i => Math.max(...h1.h.slice(i - LOOK, i)), lo20 = i => Math.min(...h1.l.slice(i - LOOK, i));
       const closedLast = h1.t[nh - 1] + 3600 <= Date.now() / 1000;
       // Lọc khung D (từ 02/12/2026): MUA chỉ khi EMA20 D > EMA50 D, BÁN chỉ khi EMA20 D < EMA50 D
       const de20 = emaA(d1.c, 20), de50 = emaA(d1.c, 50), TD = closedOn(d1, d1.c.map((_, i) => (de20[i] > de50[i] ? 1 : -1)), 86400, h1.t);
-      const sd = h1.c.map((c, i) => (i < 20 || (i === nh - 1 && !closedLast) ? 0 : c > hi20(i) && T4h[i] === "Tăng" && TD[i] === 1 ? 1 : c < lo20(i) && T4h[i] === "Giảm" && TD[i] === -1 ? -1 : 0));
+      const sd = h1.c.map((c, i) => (i < LOOK || (i === nh - 1 && !closedLast) ? 0 : c > hi20(i) && T4h[i] === "Tăng" && TD[i] === 1 ? 1 : c < lo20(i) && T4h[i] === "Giảm" && TD[i] === -1 ? -1 : 0));
       const tr = []; let P = [], pend = null;
       const atBE = () => P.every(p => p.d * (p.slNow - p.entry) >= 0);
       const canAdd = (d, e, rk) => P.length < MAXP && atBE() && (!P.length || (d === P[0].d && d * ((e - d * rk) - P[0].entry) >= 0));
@@ -276,12 +276,12 @@
       const pending = pend ? (() => { const d = pend.d, L = pend.limit, rk = pend.risk; return { side: pend.side, limit: r2j(L), sl: r2j(pend.sl), risk: r2j(rk), be: r2j(L + d * rk),
         tp1: r2j(L + d * TP1 * rk), trail: r2j(L + d * TS * rk), tp: TP2 ? r2j(L + d * TP2 * rk) : null, close: r2j(pend.close), t_sig: isoVN(pend.t), t_exp: isoVN(pend.t + (WAIT + 1) * 3600), id: `BOP-${pend.side}-${pend.t}` }; })() : null;
       const open = opens[0] || null, pl = P[P.length - 1];
-      const hiN = Math.max(...h1.h.slice(li - 19, li + 1)), loN = Math.min(...h1.l.slice(li - 19, li + 1));
+      const hiN = Math.max(...h1.h.slice(li - LOOK + 1, li + 1)), loN = Math.min(...h1.l.slice(li - LOOK + 1, li + 1));
       let status = pending ? `Lệnh chờ ${pending.side} LIMIT ${pending.limit} (SL ${pending.sl}, ${pending.risk} giá), hiệu lực tới ${pending.t_exp.slice(11, 16)}.` : "";
       if (open) status += (status ? " " : "") + `Đang giữ ${opens.map(o => `tín hiệu ${o.side} từ ${o.entry}`).join(" và ")}.` + (opens.length < MAXP && !pending ? (opens.every(o => o.be_hit) ? " Có thể nhồi thêm 1 tín hiệu cùng chiều nếu SL mới không vượt qua giá vào tín hiệu đầu." : " Tín hiệu nhồi chỉ vào khi mọi tín hiệu đang giữ đã dời SL về giá vào.") : "");
       else if (!pending && (t4b === "Tăng" || t4b === "Giảm") && TD[li] !== (t4b === "Tăng" ? 1 : -1)) status = `H4 ${t4b.toLowerCase()} nhưng khung D ${TD[li] === 1 ? "tăng" : "giảm"} (EMA20/EMA50): đứng ngoài, chờ 2 khung cùng chiều.`;
-      else if (!pending) status = t4b === "Tăng" ? `H4 tăng: chờ nến H1 đóng cửa trên đỉnh 20 nến ${r2j(hiN)} để MUA.`
-        : t4b === "Giảm" ? `H4 giảm: chờ nến H1 đóng cửa dưới đáy 20 nến ${r2j(loN)} để BÁN.` : "H4 đi ngang: đứng ngoài.";
+      else if (!pending) status = t4b === "Tăng" ? `H4 tăng: chờ nến H1 đóng cửa trên đỉnh ${LOOK} nến ${r2j(hiN)} để MUA.`
+        : t4b === "Giảm" ? `H4 giảm: chờ nến H1 đóng cửa dưới đáy ${LOOK} nến ${r2j(loN)} để BÁN.` : "H4 đi ngang: đứng ngoài.";
       return { status, trend: t4b, open, opens, pending, fresh: pl && pl.t >= h1.t[Math.max(li - 1, 0)] ? opens[opens.length - 1] : null, sigs: sd.map((x, i) => (x ? h1.t[i] : 0)).filter(Boolean), trades: tr,
         risk_now: r2j(Math.min(K * a1[li], cap(h1.c[li]))), cap_now: r2j(cap(h1.c[li])) };
     })();
