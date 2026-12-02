@@ -77,17 +77,16 @@
   function checkBo() {
     const b = G.bo, opens = b ? (b.opens || (b.open ? [b.open] : [])) : [];
     const pd = b && b.pending;
-    if (pd) once("bo:" + pd.id, `[Hệ 2] LỆNH CHỜ ${pd.side} LIMIT ${fmt(pd.limit)}`, `Dừng lỗ ${fmt(pd.sl)} (${fmt(pd.risk)} giá) · lệnh 1 chốt ${fmt(pd.tp1)} · lệnh 2 chốt ${fmt(pd.tp)} · huỷ sau ${pd.t_exp.slice(11, 16)}`);
+    if (pd) once("bo:" + pd.id, `[Hệ 2] LỆNH CHỜ ${pd.side} LIMIT ${fmt(pd.limit)}`, `Dừng lỗ ${fmt(pd.sl)} (${fmt(pd.risk)} giá) · lệnh 1 chốt ${fmt(pd.tp1)} · lệnh 2 không TP, kéo SL theo giá · huỷ sau ${pd.t_exp.slice(11, 16)}`);
     opens.forEach(checkBoOne);
   }
   function checkBoOne(o) {
     const id = o.id, d = o.side === "MUA" ? 1 : -1, past = p => live != null && d * (live - p) >= 0;
-    once("bo:" + id, `[Hệ 2] ${o.kind === "Lệnh chờ" ? "Khớp lệnh chờ" : "Vào"} ${o.side} ${fmt(o.entry)} (2 lệnh)`, `Dừng lỗ ${fmt(o.sl)} · lệnh 1 chốt ${fmt(o.tp1)} (1:2,5) · lệnh 2 chốt ${fmt(o.tp)} (1:8) · hoà vốn khi tới ${fmt(o.be)}`);
+    once("bo:" + id, `[Hệ 2] ${o.kind === "Lệnh chờ" ? "Khớp lệnh chờ" : "Vào"} ${o.side} ${fmt(o.entry)} (2 lệnh)`, `Dừng lỗ ${fmt(o.sl)} · lệnh 1 chốt ${fmt(o.tp1)} (1:2,5) · lệnh 2 không TP, kéo SL theo giá · hoà vốn khi tới ${fmt(o.be)}`);
     if (live == null) return;
     if (d * (live - o.sl_now) <= 0) once(id + ":sl" + o.sl_now, `[Hệ 2] ${o.trailing ? "Chạm SL đã kéo theo lãi" : o.be_hit ? "Về giá vào (hoà vốn)" : "Chạm dừng lỗ"} ${fmt(o.sl_now)}`, `Tín hiệu ${o.side} từ ${fmt(o.entry)}`);
-    else if (past(o.tp)) once(id + ":tp", `[Hệ 2] Lệnh 2 chốt ${fmt(o.tp)} (1:8)`, `Tín hiệu ${o.side} từ ${fmt(o.entry)}`);
     else if (past(o.trail)) once(id + ":trail", `[Hệ 2] Đạt 1:4 tại ${fmt(o.trail)}, bắt đầu kéo SL lệnh 2`, `Tín hiệu ${o.side} từ ${fmt(o.entry)}`);
-    else if (past(o.tp1)) once(id + ":tp1", `[Hệ 2] Lệnh 1 chốt ${fmt(o.tp1)} (1:2,5)`, `Lệnh 2 giữ tiếp tới ${fmt(o.tp)}`);
+    else if (past(o.tp1)) once(id + ":tp1", `[Hệ 2] Lệnh 1 chốt ${fmt(o.tp1)} (1:2,5)`, `Lệnh 2 giữ tiếp, không TP, kéo SL theo giá`);
     else if (!o.be_hit && past(o.be)) once(id + ":be", `[Hệ 2] Đạt 1:1 tại ${fmt(o.be)}, dời SL cả 2 lệnh về giá vào`, `Tín hiệu ${o.side} từ ${fmt(o.entry)}`);
   }
   function checkAlerts() {
@@ -134,9 +133,9 @@
   // Giá trị của nến khung lớn ĐÃ ĐÓNG gần nhất tại thời điểm mở từng nến M15
   function closedOn(H, vals, period, ts) { let j = -1; return ts.map(t => { while (j + 1 < H.t.length && H.t[j + 1] + period <= t) j++; return j < 0 ? null : vals[j]; }); }
   const isoVN = t => new Date((t + 7 * 3600) * 1000).toISOString().slice(0, 16);
-  const r2j = x => Math.round(x * 100) / 100;
+  const r2j = x => x == null ? null : Math.round(x * 100) / 100;
 
-  function rtCompute(m, h1, h4) {
+  function rtCompute(m, h1, h4, d1) {
     const e50 = emaA(h4.c, 50), e200 = emaA(h4.c, 200);
     const tr4 = h4.c.map((c, i) => (c > e50[i] && e50[i] > e200[i] ? "Tăng" : c < e50[i] && e50[i] < e200[i] ? "Giảm" : "Đi ngang"));
     const a20 = emaA(h1.c, 20), a50 = emaA(h1.c, 50), rs1 = rsiA(h1.c);
@@ -232,17 +231,19 @@
     // Hệ 2: phá đỉnh/đáy 20 nến H1 theo H4 (giống bo_backtest trong engine)
     const bo = (() => {
       // SL 2,5 ATR H1. Trần 25 giá ở vàng 3.600 (co giãn theo giá), tối đa 30 giá. SL vượt trần: lệnh chờ LIMIT cách mức SL đúng bằng trần, hiệu lực 4 nến H1.
-      // Mỗi tín hiệu 2 lệnh: lệnh 1 chốt 1:2,5; lệnh 2 kéo SL từ 1:4, chốt hẳn 1:8. Tối đa 2 tín hiệu (nhồi an toàn).
-      const K = 2.5, TS = 4, TP1 = 2.5, TP2 = 8, WAIT = 4, MAXP = 2, cap = c => Math.min(25 * c / 3600, 30);
+      // Mỗi tín hiệu 2 lệnh: lệnh 1 chốt 1:2,5; lệnh 2 kéo SL từ 1:4, không đặt TP (từ 02/12/2026, trước chốt 1:8). Tối đa 2 tín hiệu (nhồi an toàn).
+      const K = 2.5, TS = 4, TP1 = 2.5, TP2 = null, WAIT = 4, MAXP = 2, cap = c => Math.min(25 * c / 3600, 30);
       const nh = h1.c.length, a1 = atrA(h1), T4h = closedOn(h4, tr4, 14400, h1.t);
       const hi20 = i => Math.max(...h1.h.slice(i - 20, i)), lo20 = i => Math.min(...h1.l.slice(i - 20, i));
       const closedLast = h1.t[nh - 1] + 3600 <= Date.now() / 1000;
-      const sd = h1.c.map((c, i) => (i < 20 || (i === nh - 1 && !closedLast) ? 0 : c > hi20(i) && T4h[i] === "Tăng" ? 1 : c < lo20(i) && T4h[i] === "Giảm" ? -1 : 0));
+      // Lọc khung D (từ 02/12/2026): MUA chỉ khi EMA20 D > EMA50 D, BÁN chỉ khi EMA20 D < EMA50 D
+      const de20 = emaA(d1.c, 20), de50 = emaA(d1.c, 50), TD = closedOn(d1, d1.c.map((_, i) => (de20[i] > de50[i] ? 1 : -1)), 86400, h1.t);
+      const sd = h1.c.map((c, i) => (i < 20 || (i === nh - 1 && !closedLast) ? 0 : c > hi20(i) && T4h[i] === "Tăng" && TD[i] === 1 ? 1 : c < lo20(i) && T4h[i] === "Giảm" && TD[i] === -1 ? -1 : 0));
       const tr = []; let P = [], pend = null;
       const atBE = () => P.every(p => p.d * (p.slNow - p.entry) >= 0);
       const canAdd = (d, e, rk) => P.length < MAXP && atBE() && (!P.length || (d === P[0].d && d * ((e - d * rk) - P[0].entry) >= 0));
       const add = (d, e, rk, i, tSig, kind) => P.push({ d, side: d > 0 ? "MUA" : "BÁN", entry: e, risk: rk, sl: e - d * rk, slNow: e - d * rk, be: e + d * rk,
-        trail: e + d * TS * rk, tp1: e + d * TP1 * rk, tp: e + d * TP2 * rk, tpr: TP2, t: h1.t[i], tSig, kind, mx: 0, t1: false, half: false });
+        trail: e + d * TS * rk, tp1: e + d * TP1 * rk, tp: TP2 ? e + d * TP2 * rk : null, tpr: TP2, t: h1.t[i], tSig, kind, mx: 0, t1: false, half: false });
       for (let i = Math.min(200, nh - 1); i < nh; i++) {
         if (pend) {
           const d = pend.d;
@@ -255,7 +256,7 @@
           const d = p.d, fav = d * ((d > 0 ? h1.h[i] : h1.l[i]) - p.entry) / p.risk;
           if (d > 0 ? h1.l[i] <= p.slNow : h1.h[i] >= p.slNow) { tr.push(p.t); return false; }
           if (!p.half && fav >= TP1) p.half = true;
-          if (p.half && fav >= TP2) { tr.push(p.t); return false; }
+          if (p.half && TP2 && fav >= TP2) { tr.push(p.t); return false; }
           p.mx = Math.max(p.mx, fav);
           if (fav >= RR.BE && d * (p.entry - p.slNow) > 0) { p.slNow = p.entry; p.t1 = true; }
           if (p.mx >= TS) { const nsl = p.entry + d * (p.mx - RR.GAP) * p.risk; if (d * (nsl - p.slNow) > 0) p.slNow = nsl; }
@@ -271,11 +272,12 @@
       const opens = P.map(p => ({ side: p.side, entry: r2j(p.entry), sl: r2j(p.sl), be: r2j(p.be), trail: r2j(p.trail), tp1: r2j(p.tp1), tp: r2j(p.tp), tpr: p.tpr, t_in: isoVN(p.t),
         t_sig: isoVN(p.tSig), kind: p.kind, be_hit: p.t1, half: p.half, trailing: p.mx >= TS, sl_now: r2j(p.slNow), id: `BO-${p.side}-${p.t}` }));
       const pending = pend ? (() => { const d = pend.d, L = pend.limit, rk = pend.risk; return { side: pend.side, limit: r2j(L), sl: r2j(pend.sl), risk: r2j(rk), be: r2j(L + d * rk),
-        tp1: r2j(L + d * TP1 * rk), trail: r2j(L + d * TS * rk), tp: r2j(L + d * TP2 * rk), close: r2j(pend.close), t_sig: isoVN(pend.t), t_exp: isoVN(pend.t + WAIT * 3600), id: `BOP-${pend.side}-${pend.t}` }; })() : null;
+        tp1: r2j(L + d * TP1 * rk), trail: r2j(L + d * TS * rk), tp: TP2 ? r2j(L + d * TP2 * rk) : null, close: r2j(pend.close), t_sig: isoVN(pend.t), t_exp: isoVN(pend.t + WAIT * 3600), id: `BOP-${pend.side}-${pend.t}` }; })() : null;
       const open = opens[0] || null, pl = P[P.length - 1];
       const hiN = Math.max(...h1.h.slice(li - 19, li + 1)), loN = Math.min(...h1.l.slice(li - 19, li + 1));
       let status = pending ? `Lệnh chờ ${pending.side} LIMIT ${pending.limit} (SL ${pending.sl}, ${pending.risk} giá), hiệu lực tới ${pending.t_exp.slice(11, 16)}.` : "";
       if (open) status += (status ? " " : "") + `Đang giữ ${opens.map(o => `tín hiệu ${o.side} từ ${o.entry}`).join(" và ")}.` + (opens.length < MAXP && !pending ? (opens.every(o => o.be_hit) ? " Có thể nhồi thêm 1 tín hiệu cùng chiều nếu SL mới không vượt qua giá vào tín hiệu này." : " Tín hiệu nhồi chỉ vào khi tín hiệu này đã dời SL về giá vào.") : "");
+      else if (!pending && (t4b === "Tăng" || t4b === "Giảm") && TD[li] !== (t4b === "Tăng" ? 1 : -1)) status = `H4 ${t4b.toLowerCase()} nhưng khung D ${TD[li] === 1 ? "tăng" : "giảm"} (EMA20/EMA50): đứng ngoài, chờ 2 khung cùng chiều.`;
       else if (!pending) status = t4b === "Tăng" ? `H4 tăng: chờ nến H1 đóng cửa trên đỉnh 20 nến ${r2j(hiN)} để MUA.`
         : t4b === "Giảm" ? `H4 giảm: chờ nến H1 đóng cửa dưới đáy 20 nến ${r2j(loN)} để BÁN.` : "H4 đi ngang: đứng ngoài.";
       return { status, trend: t4b, open, opens, pending, fresh: pl && pl.t >= h1.t[Math.max(li - 1, 0)] ? opens[opens.length - 1] : null, sigs: sd.map((x, i) => (x ? h1.t[i] : 0)).filter(Boolean), trades: tr,
@@ -312,8 +314,8 @@
     try {
       if (live == null) { const q = await spot(); live = q.price; }
       const p0 = await klines("15m", 2, 0), off = live - p0.c[p0.c.length - 1]; // chênh PAXG so với XAU giao ngay
-      const [m, h1, h4] = await Promise.all([klines("15m", 1000, off), klines("1h", 500, off), klines("4h", 1000, off)]);
-      RT = rtCompute(m, h1, h4);
+      const [m, h1, h4, d1] = await Promise.all([klines("15m", 1000, off), klines("1h", 500, off), klines("4h", 1000, off), klines("1d", 300, off)]);
+      RT = rtCompute(m, h1, h4, d1);
       if (applyRT()) render(); else paintMeta();
       checkAlerts();
     } catch (e) { RT = null; }
@@ -368,13 +370,13 @@
         ${row("Dừng lỗ", pd.sl, `−${fmt(pd.risk)}`, "down")}
         ${row("Dời SL hoà vốn", pd.be, "1:1", "")}
         ${row("Lệnh 1 chốt", pd.tp1, "1:2,5", "up")}
-        ${row("Lệnh 2 chốt", pd.tp, "1:8", "up")}
+        ${row("Lệnh 2", null, "không TP, kéo SL", "up")}
       </div>
       <p class="sig-meta">Nến H1 phá vỡ tại ${fmt(pd.close)} lúc ${pd.t_sig.replace("T", " ")} nhưng SL theo ATR vượt trần, nên chờ giá hồi về ${fmt(pd.limit)}. Huỷ nếu giá chạm ${fmt(pd.sl)} trước hoặc hết hạn.</p>` : "";
     if (!opens.length && pd) el.innerHTML = pendHtml;
     else if (!opens.length) {
       el.innerHTML = `<div class="label">Hệ 2 · Trạng thái</div><div class="side" style="color:var(--muted)">Chờ tín hiệu</div>
-        <p><b>${b.status}</b></p><p class="sub">Dừng lỗ hiện tại sẽ khoảng ${fmt(b.risk_now)} giá (2,5 ATR H1, trần ${fmt(b.cap_now ?? 25)} giá, không quá 30). SL trong trần: vào ngay khi nến H1 đóng cửa phá vỡ; SL vượt trần: đặt lệnh chờ hồi, hiệu lực 4 nến H1. Mỗi tín hiệu 2 lệnh bằng nhau: lệnh 1 chốt 1:2,5, lệnh 2 chốt 1:8 và kéo SL theo giá.</p>`;
+        <p><b>${b.status}</b></p><p class="sub">Dừng lỗ hiện tại sẽ khoảng ${fmt(b.risk_now)} giá (2,5 ATR H1, trần ${fmt(b.cap_now ?? 25)} giá, không quá 30). SL trong trần: vào ngay khi nến H1 đóng cửa phá vỡ; SL vượt trần: đặt lệnh chờ hồi, hiệu lực 4 nến H1. Mỗi tín hiệu 2 lệnh bằng nhau: lệnh 1 chốt 1:2,5, lệnh 2 không đặt TP mà kéo SL theo giá để ôm sóng dài.</p>`;
     } else {
       el.innerHTML = opens.map((o, n) => {
       const d = o.side === "MUA" ? 1 : -1, risk = Math.abs(o.entry - o.sl), rNow = d * (p - o.entry) / risk;
@@ -387,7 +389,7 @@
           ${row(`Dời SL hoà vốn${o.be_hit ? " ✓" : ""}`, o.be, "1:1", "")}
           ${row(`Lệnh 1 chốt${o.half ? " ✓" : ""}`, o.tp1, "1:2,5", "up")}
           ${row(`Bắt đầu kéo SL lệnh 2${o.trailing ? " ✓" : ""}`, o.trail, "1:4", "up")}
-          ${row("Lệnh 2 chốt", o.tp, `1:${o.tpr}`, "up")}
+          ${o.tp != null ? row("Lệnh 2 chốt", o.tp, `1:${o.tpr}`, "up") : row("Lệnh 2", null, "không TP, kéo SL", "up")}
         </div>
         ${ladder(o, p)}
         <p class="sig-meta">Vào lúc ${o.t_in.replace("T", " ")} (giờ VN, ${o.kind === "Lệnh chờ" ? "khớp lệnh chờ" : "nến H1"}). 2 lệnh bằng nhau, cùng SL.${n === opens.length - 1 ? " " + b.status : ""}</p>`;
@@ -471,7 +473,7 @@
     if (pd && pd.ts >= t0) marks.push({ time: pd.ts + off, position: pd.x.side === "MUA" ? "belowBar" : "aboveBar", color: HL.CHO, shape: "circle", text: "chờ" });
     candles.setMarkers(marks.sort((a, b) => a.time - b.time));
     const t = bOpens[bOpens.length - 1];
-    if (t) [[t.sl_now, down, "Dừng lỗ"], [t.entry, cssVar("--muted"), "Vào"], [t.be, cssVar("--muted"), "Hoà vốn 1:1"], [t.tp1, up, "Lệnh 1 chốt 1:2,5"], [t.tp, up, "Lệnh 2 chốt 1:8"]]
+    if (t) [[t.sl_now, down, "Dừng lỗ"], [t.entry, cssVar("--muted"), "Vào"], [t.be, cssVar("--muted"), "Hoà vốn 1:1"], [t.tp1, up, "Lệnh 1 chốt 1:2,5"], [t.tp, up, "Lệnh 2 chốt"]]
       .forEach(([p, col, title]) => p != null && candles.createPriceLine({ price: p, color: col, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title }));
     else if (b2.pending) [[b2.pending.limit, HL.CHO, "Lệnh chờ"], [b2.pending.sl, down, "Dừng lỗ"]]
       .forEach(([p, col, title]) => candles.createPriceLine({ price: p, color: col, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title }));
