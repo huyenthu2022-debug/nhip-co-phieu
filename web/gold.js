@@ -230,7 +230,7 @@
     const fresh = open && pos.t >= m.t[Math.max(last - 3, 0)] ? open : null;
     // Hệ 2: phá đỉnh/đáy 20 nến H1 theo H4 (giống bo_backtest trong engine)
     const bo = (() => {
-      // SL 2,5 ATR H1. Trần 25 giá ở vàng 3.600 (co giãn theo giá), tối đa 30 giá. SL vượt trần: lệnh chờ LIMIT cách mức SL đúng bằng trần, hiệu lực 4 nến H1.
+      // SL 2,5 ATR H1. Trần 25 giá ở vàng 3.600 (co giãn theo giá), tối đa 30 giá. SL vượt trần: lệnh chờ LIMIT cách mức SL đúng bằng trần, hiệu lực 4 giờ sau khi nến tín hiệu đóng cửa.
       // Mỗi tín hiệu 2 lệnh: lệnh 1 chốt 1:2,5; lệnh 2 kéo SL từ 1:4, không đặt TP (từ 02/12/2026, trước chốt 1:8). Tối đa 2 tín hiệu (nhồi an toàn).
       const K = 2.5, TS = 4, TP1 = 2.5, TP2 = null, WAIT = 4, MAXP = 2, cap = c => Math.min(25 * c / 3600, 30);
       const nh = h1.c.length, a1 = atrA(h1), T4h = closedOn(h4, tr4, 14400, h1.t);
@@ -245,12 +245,14 @@
       const add = (d, e, rk, i, tSig, kind) => P.push({ d, side: d > 0 ? "MUA" : "BÁN", entry: e, risk: rk, sl: e - d * rk, slNow: e - d * rk, be: e + d * rk,
         trail: e + d * TS * rk, tp1: e + d * TP1 * rk, tp: TP2 ? e + d * TP2 * rk : null, tpr: TP2, t: h1.t[i], tSig, kind, mx: 0, t1: false, half: false });
       for (let i = Math.min(200, nh - 1); i < nh; i++) {
+        if (pend && h1.t[i] >= pend.t + (WAIT + 1) * 3600) pend = null;  // hết hạn theo giờ: 4 giờ sau khi nến tín hiệu đóng
         if (pend) {
           const d = pend.d;
           if ((d > 0 ? h1.l[i] <= pend.limit : h1.h[i] >= pend.limit) && P.length < MAXP && atBE()) {
             if (canAdd(d, pend.limit, pend.risk)) add(d, pend.limit, pend.risk, i, pend.t, "Lệnh chờ");
             pend = null;
-          } else if (i >= pend.exp || (d > 0 ? h1.l[i] <= pend.sl : h1.h[i] >= pend.sl)) pend = null;
+          } else if ((d > 0 ? h1.l[i] <= pend.sl : h1.h[i] >= pend.sl)) pend = null;
+          else if (h1.t[i] + 3600 >= pend.t + (WAIT + 1) * 3600 && (i < nh - 1 || closedLast)) pend = null;  // nến cuối của thời hạn đã đóng mà chưa khớp
         }
         P = P.filter(p => {
           const d = p.d, fav = d * ((d > 0 ? h1.h[i] : h1.l[i]) - p.entry) / p.risk;
@@ -265,14 +267,14 @@
         if (sd[i] && !pend && a1[i] > 0 && P.length < MAXP && atBE()) {
           const d = sd[i], e = h1.c[i], rk = K * a1[i], cp = cap(e);
           if (rk <= cp) { if (canAdd(d, e, rk)) add(d, e, rk, i, h1.t[i], "Vào ngay"); }
-          else { const slp = e - d * rk; pend = { d, side: d > 0 ? "MUA" : "BÁN", limit: slp + d * cp, sl: slp, risk: cp, t: h1.t[i], exp: i + WAIT, close: e }; }
+          else { const slp = e - d * rk; pend = { d, side: d > 0 ? "MUA" : "BÁN", limit: slp + d * cp, sl: slp, risk: cp, t: h1.t[i], close: e }; }
         }
       }
       const li = nh - 1, t4b = T4h[li];
       const opens = P.map(p => ({ side: p.side, entry: r2j(p.entry), sl: r2j(p.sl), be: r2j(p.be), trail: r2j(p.trail), tp1: r2j(p.tp1), tp: r2j(p.tp), tpr: p.tpr, t_in: isoVN(p.t),
         t_sig: isoVN(p.tSig), kind: p.kind, be_hit: p.t1, half: p.half, trailing: p.mx >= TS, sl_now: r2j(p.slNow), id: `BO-${p.side}-${p.t}` }));
       const pending = pend ? (() => { const d = pend.d, L = pend.limit, rk = pend.risk; return { side: pend.side, limit: r2j(L), sl: r2j(pend.sl), risk: r2j(rk), be: r2j(L + d * rk),
-        tp1: r2j(L + d * TP1 * rk), trail: r2j(L + d * TS * rk), tp: TP2 ? r2j(L + d * TP2 * rk) : null, close: r2j(pend.close), t_sig: isoVN(pend.t), t_exp: isoVN(pend.t + WAIT * 3600), id: `BOP-${pend.side}-${pend.t}` }; })() : null;
+        tp1: r2j(L + d * TP1 * rk), trail: r2j(L + d * TS * rk), tp: TP2 ? r2j(L + d * TP2 * rk) : null, close: r2j(pend.close), t_sig: isoVN(pend.t), t_exp: isoVN(pend.t + (WAIT + 1) * 3600), id: `BOP-${pend.side}-${pend.t}` }; })() : null;
       const open = opens[0] || null, pl = P[P.length - 1];
       const hiN = Math.max(...h1.h.slice(li - 19, li + 1)), loN = Math.min(...h1.l.slice(li - 19, li + 1));
       let status = pending ? `Lệnh chờ ${pending.side} LIMIT ${pending.limit} (SL ${pending.sl}, ${pending.risk} giá), hiệu lực tới ${pending.t_exp.slice(11, 16)}.` : "";
@@ -376,7 +378,7 @@
     if (!opens.length && pd) el.innerHTML = pendHtml;
     else if (!opens.length) {
       el.innerHTML = `<div class="label">Hệ 2 · Trạng thái</div><div class="side" style="color:var(--muted)">Chờ tín hiệu</div>
-        <p><b>${b.status}</b></p><p class="sub">Dừng lỗ hiện tại sẽ khoảng ${fmt(b.risk_now)} giá (2,5 ATR H1, trần ${fmt(b.cap_now ?? 25)} giá, không quá 30). SL trong trần: vào ngay khi nến H1 đóng cửa phá vỡ; SL vượt trần: đặt lệnh chờ hồi, hiệu lực 4 nến H1. Mỗi tín hiệu 2 lệnh bằng nhau: lệnh 1 chốt 1:2,5, lệnh 2 không đặt TP mà kéo SL theo giá để ôm sóng dài.</p>`;
+        <p><b>${b.status}</b></p><p class="sub">Dừng lỗ hiện tại sẽ khoảng ${fmt(b.risk_now)} giá (2,5 ATR H1, trần ${fmt(b.cap_now ?? 25)} giá, không quá 30). SL trong trần: vào ngay khi nến H1 đóng cửa phá vỡ; SL vượt trần: đặt lệnh chờ hồi, hiệu lực 4 giờ sau khi nến tín hiệu đóng cửa. Mỗi tín hiệu 2 lệnh bằng nhau: lệnh 1 chốt 1:2,5, lệnh 2 không đặt TP mà kéo SL theo giá để ôm sóng dài.</p>`;
     } else {
       el.innerHTML = opens.map((o, n) => {
       const d = o.side === "MUA" ? 1 : -1, risk = Math.abs(o.entry - o.sl), rNow = d * (p - o.entry) / risk;
