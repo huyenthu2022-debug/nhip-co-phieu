@@ -321,7 +321,7 @@ def backtest(m15, side, lvl, kind, risk, start=200):
 # Nến H1 đóng cửa trên đỉnh cao nhất 20 nến H1 trước đó khi H4 tăng: MUA (BÁN ngược lại). Không lọc EMA.
 # Dừng lỗ 2,5 ATR H1 đặt sau mức phá vỡ. Trần SL 25 giá (ở vàng 3.600, co giãn theo giá) và không bao giờ quá 30 giá.
 #   - SL ≤ trần: vào ngay giá đóng cửa.
-#   - SL > trần: giữ nguyên mức SL cấu trúc, đặt LỆNH CHỜ (limit) cách SL đúng bằng trần, hiệu lực 4 nến H1;
+#   - SL > trần: giữ nguyên mức SL cấu trúc, đặt LỆNH CHỜ (limit) cách SL đúng bằng trần, hiệu lực 4 giờ sau khi nến tín hiệu đóng cửa;
 #     huỷ nếu giá chạm mức SL trước khi khớp.
 # Mỗi tín hiệu vào 2 lệnh bằng nhau (vd. 2 × 0,01 lot):
 #   - Lệnh 1 chốt cố định ở 1:2,5.
@@ -334,7 +334,7 @@ def backtest(m15, side, lvl, kind, risk, start=200):
 # 2024–2026 (vàng tăng mạnh) 178 tín hiệu, +124R, hệ số 2,83, sụt 11R. Bản cũ (PR #9) ở 2021–2024: −81R.
 BO_LOOK, BO_ATR = 20, 2.5
 BO_MAX_RISK, BO_CAP_REF, BO_HARD_CAP = 25.0, 3600.0, 30.0  # trần SL 25 giá ở vàng 3.600, tối đa tuyệt đối 30 giá
-BO_WAIT = 4                  # lệnh chờ hiệu lực 4 nến H1
+BO_WAIT = 4                  # lệnh chờ hiệu lực 4 giờ sau khi nến tín hiệu đóng cửa (tính theo giờ, không theo số nến)
 BO_TP1_R, BO_TP_R = 2.5, None  # lệnh 1 chốt 1:2,5; lệnh 2 không chốt cố định, chỉ thoát khi chạm SL đã kéo (từ 02/12/2026, trước là 1:8)
 BO_TRAIL_START = 4.0          # lệnh 2 bắt đầu kéo SL từ 1:4 (Hệ 1 vẫn 3R)
 BO_MAX_POS = 2
@@ -375,8 +375,12 @@ def _bo_close(pos, t, px, r_rest, why):
             "r2": round(float(r_rest), 2) + 0.0, "reason": reason}
 
 
-def bo_backtest(h1, side, risk, cap, start=500):
-    """Quản lý trên nến H1 (SL xét trước). Trả (tín hiệu đã đóng, tín hiệu đang mở, lệnh chờ, lệnh chờ đã huỷ)."""
+def bo_backtest(h1, side, risk, cap, start=500, cancelled=frozenset(), i_closed=None):
+    """Quản lý trên nến H1 (SL xét trước). Trả (tín hiệu đã đóng, tín hiệu đang mở, lệnh chờ, lệnh chờ đã huỷ).
+    cancelled: id các lệnh chờ đã báo huỷ lên điện thoại; các lệnh này không bao giờ được tính là khớp về sau.
+    i_closed: vị trí nến H1 đã đóng gần nhất; nến cuối còn dở dang thì chưa được tính là hết hạn."""
+    i_closed = len(h1) - 1 if i_closed is None else i_closed
+    H1 = pd.Timedelta(hours=1)
     hi, lo, cl = (h1[k].to_numpy() for k in ("high", "low", "close"))
     t = h1.index
     trades, opens, pend, dropped = [], [], None, []
@@ -396,6 +400,9 @@ def bo_backtest(h1, side, risk, cap, start=500):
                       "mx": 0.0, "t1": False, "half": False})
 
     for i in range(start, len(h1)):
+        if pend and (t[i] >= pend["t_exp"] or pend["id"] in cancelled):  # hết hạn theo giờ: nến mở từ lúc hết hạn không được khớp
+            dropped.append({**pend, "t_end": t[i], "why": "hết hạn" if t[i] >= pend["t_exp"] else "đã báo huỷ"})
+            pend = None
         if pend:
             d, lim, slp = pend["d"], pend["limit"], pend["sl"]
             if (lo[i] <= lim if d == 1 else hi[i] >= lim) and len(opens) < BO_MAX_POS and \
@@ -405,8 +412,11 @@ def bo_backtest(h1, side, risk, cap, start=500):
                 else:
                     dropped.append({**pend, "t_end": t[i], "why": "không đủ điều kiện nhồi"})
                 pend = None
-            elif i >= pend["exp"] or (lo[i] <= slp if d == 1 else hi[i] >= slp):
-                dropped.append({**pend, "t_end": t[i], "why": "hết hạn" if i >= pend["exp"] else "giá chạm mức SL trước"})
+            elif lo[i] <= slp if d == 1 else hi[i] >= slp:
+                dropped.append({**pend, "t_end": t[i], "why": "giá chạm mức SL trước"})
+                pend = None
+            elif t[i] + H1 >= pend["t_exp"] and i <= i_closed:  # nến cuối của thời hạn đã đóng mà chưa khớp
+                dropped.append({**pend, "t_end": t[i] + H1, "why": "hết hạn"})
                 pend = None
         keep = []
         for pos in opens:
@@ -439,7 +449,8 @@ def bo_backtest(h1, side, risk, cap, start=500):
             else:
                 slp = e - d * rk
                 pend = {"d": d, "side": "MUA" if d == 1 else "BÁN", "limit": slp + d * cp, "sl": slp, "risk": cp,
-                        "t_sig": t[i], "exp": i + BO_WAIT, "t_exp": t[i] + pd.Timedelta(hours=BO_WAIT), "close": e}
+                        "t_sig": t[i], "t_exp": t[i] + pd.Timedelta(hours=BO_WAIT + 1), "close": e,  # nến tín hiệu đóng lúc t_sig + 1 giờ
+                        "id": f"BOP-{'MUA' if d == 1 else 'BÁN'}-{int(t[i].timestamp())}"}
     trades.sort(key=lambda x: x["t_out"])
     return trades, opens, pend, dropped
 
@@ -453,13 +464,13 @@ def _bo_pend_out(p):
             "id": f"BOP-{p['side']}-{int(p['t_sig'].timestamp())}"}
 
 
-def bo_build(h1, h4tr_all, now):
+def bo_build(h1, h4tr_all, now, cancelled=frozenset()):
     H1, H4 = pd.Timedelta(hours=1), pd.Timedelta(hours=4)
     h4tr_h1 = closed_on(h4tr_all, H4, h1.index).fillna("Đi ngang")
     side, risk, cap, dhi, dlo = bo_setups(h1, h4tr_h1)
     i_h = last_closed(h1, H1, now)
     side[i_h + 1:] = 0  # nến H1 chưa đóng thì chưa có tín hiệu
-    trades, poss, pend, dropped = bo_backtest(h1, side, risk, cap)
+    trades, poss, pend, dropped = bo_backtest(h1, side, risk, cap, cancelled=cancelled, i_closed=i_h)
     last = h1.iloc[i_h]
     opens = [{**trade_out({**p, "sl": p["sl0"]}), "be_hit": bool(p["t1"]), "half": bool(p["half"]),
               "trailing": bool(p["mx"] >= BO_TRAIL_START), "sl_now": r2(p["sl"]),
@@ -554,7 +565,7 @@ def last_closed(df, period, now):
     return len(df) - 1 if now - df.index[-1] >= period else len(df) - 2
 
 
-def build(h1_raw, m15_raw, meta):
+def build(h1_raw, m15_raw, meta, cancelled=frozenset()):
     now = pd.Timestamp.now(tz="UTC")
     H1, H4, M15 = pd.Timedelta(hours=1), pd.Timedelta(hours=4), pd.Timedelta(minutes=15)
     m15 = add_ind(m15_raw)
@@ -602,7 +613,7 @@ def build(h1_raw, m15_raw, meta):
         status = off + (f"H4 {t4.lower()}: chờ M15 " + " hoặc ".join(parts) + f" rồi đóng cửa quay lại để {'MUA' if up else 'BÁN'} ngay."
                         if parts else f"H4 {t4.lower()}: chưa có {w} nào để chờ quét.")
     s = stats(trades)
-    bo = bo_build(h1, h4tr_all, now)
+    bo = bo_build(h1, h4tr_all, now, cancelled)
     return {
         "generated_at": datetime.now(VN_TZ).strftime("%Y-%m-%dT%H:%M"),
         "symbol": "XAUUSD", "demo": meta["source"] == "MÔ PHỎNG", **meta,
@@ -751,12 +762,14 @@ def main():
         print("Đã gửi tin thử" if ok else "Chưa gửi được: kiểm tra lại secret")
         sys.exit(0 if ok else 1)
     h1, m15, meta = demo() if a.demo else fetch_real()
-    data = build(h1, m15, meta)
     prev = None
     try:
         prev = json.loads(OUT.read_text())
     except Exception:
         pass
+    # lệnh chờ đã báo huỷ thì giữ nguyên là huỷ, kể cả khi dữ liệu lượt sau lệch vài giá
+    cancelled = frozenset(k[:-2] for k in (prev or {}).get("tg_sent", []) if k.startswith("BOP-") and k.endswith("-x"))
+    data = build(h1, m15, meta, cancelled)
     if prev and not data["demo"]:
         data["tg_sent"] = prev.get("tg_sent", [])
     telegram(data, prev)
