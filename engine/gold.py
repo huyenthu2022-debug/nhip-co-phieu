@@ -321,7 +321,7 @@ def backtest(m15, side, lvl, kind, risk, start=200):
 # Nến H1 đóng cửa trên đỉnh cao nhất 20 nến H1 trước đó khi H4 tăng: MUA (BÁN ngược lại). Không lọc EMA.
 # Dừng lỗ 2,5 ATR H1 đặt sau mức phá vỡ. Trần SL 25 giá (ở vàng 3.600, co giãn theo giá) và không bao giờ quá 30 giá.
 #   - SL ≤ trần: vào ngay giá đóng cửa.
-#   - SL > trần: giữ nguyên mức SL cấu trúc, đặt LỆNH CHỜ (limit) cách SL đúng bằng trần, hiệu lực 4 giờ sau khi nến tín hiệu đóng cửa;
+#   - SL > trần: giữ nguyên mức SL cấu trúc, đặt LỆNH CHỜ (limit) cách SL đúng bằng trần, hiệu lực 12 giờ sau khi nến tín hiệu đóng cửa (4 giờ trước 02/12/2026);
 #     huỷ nếu giá chạm mức SL trước khi khớp.
 # Mỗi tín hiệu vào 2 lệnh bằng nhau (vd. 2 × 0,01 lot):
 #   - Lệnh 1 chốt cố định ở 1:2,5.
@@ -334,7 +334,7 @@ def backtest(m15, side, lvl, kind, risk, start=200):
 # 2024–2026 (vàng tăng mạnh) 178 tín hiệu, +124R, hệ số 2,83, sụt 11R. Bản cũ (PR #9) ở 2021–2024: −81R.
 BO_LOOK, BO_ATR = 20, 2.5
 BO_MAX_RISK, BO_CAP_REF, BO_HARD_CAP = 25.0, 3600.0, 30.0  # trần SL 25 giá ở vàng 3.600, tối đa tuyệt đối 30 giá
-BO_WAIT = 4                  # lệnh chờ hiệu lực 4 giờ sau khi nến tín hiệu đóng cửa (tính theo giờ, không theo số nến)
+BO_WAIT = 12                 # lệnh chờ hiệu lực 12 giờ (từ 02/12/2026, trước là 4; M5: +48R/+100R so với +41R/+109R) sau khi nến tín hiệu đóng cửa (tính theo giờ, không theo số nến)
 BO_TP1_R, BO_TP_R = 2.5, None  # lệnh 1 chốt 1:2,5; lệnh 2 không chốt cố định, chỉ thoát khi chạm SL đã kéo (từ 02/12/2026, trước là 1:8)
 BO_TRAIL_START = 4.0          # lệnh 2 bắt đầu kéo SL từ 1:4 (Hệ 1 vẫn 3R)
 BO_MAX_POS = 2
@@ -375,9 +375,11 @@ def _bo_close(pos, t, px, r_rest, why):
             "r2": round(float(r_rest), 2) + 0.0, "reason": reason}
 
 
-def bo_backtest(h1, side, risk, cap, start=500, cancelled=frozenset(), i_closed=None):
+def bo_backtest(h1, side, risk, cap, start=500, cancelled=None, i_closed=None):
+    cancelled = cancelled or {}
     """Quản lý trên nến H1 (SL xét trước). Trả (tín hiệu đã đóng, tín hiệu đang mở, lệnh chờ, lệnh chờ đã huỷ).
-    cancelled: id các lệnh chờ đã báo huỷ lên điện thoại; các lệnh này không bao giờ được tính là khớp về sau.
+    cancelled: {id: thời điểm (UTC) đã báo huỷ lên điện thoại}; các lệnh này không bao giờ được tính là khớp về sau,
+    và chỉ giữ chỗ (chặn tín hiệu mới) tới thời điểm đã báo huỷ để không sinh tín hiệu "quá khứ" chưa từng báo.
     i_closed: vị trí nến H1 đã đóng gần nhất; nến cuối còn dở dang thì chưa được tính là hết hạn."""
     i_closed = len(h1) - 1 if i_closed is None else i_closed
     H1 = pd.Timedelta(hours=1)
@@ -403,9 +405,12 @@ def bo_backtest(h1, side, risk, cap, start=500, cancelled=frozenset(), i_closed=
         if pend and t[i] >= pend["t_exp"]:  # hết hạn theo giờ: nến mở từ lúc hết hạn không được khớp
             dropped.append({**pend, "t_end": t[i], "why": "hết hạn"})
             pend = None
+        elif pend and pend["id"] in cancelled and t[i] + H1 > cancelled[pend["id"]]:
+            dropped.append({**pend, "t_end": cancelled[pend["id"]], "why": "đã báo huỷ"})
+            pend = None
         if pend:
             d, lim, slp = pend["d"], pend["limit"], pend["sl"]
-            # lệnh chờ đã báo huỷ: không bao giờ khớp, nhưng vẫn giữ chỗ tới hết hạn để không sinh tín hiệu mới "quá khứ" chưa từng báo
+            # lệnh chờ đã báo huỷ: không bao giờ khớp
             if pend["id"] not in cancelled and (lo[i] <= lim if d == 1 else hi[i] >= lim) and len(opens) < BO_MAX_POS and \
                     all(p["d"] * (p["sl"] - p["entry"]) >= 0 for p in opens):
                 if can_add(d, lim, abs(lim - slp)):
@@ -465,7 +470,7 @@ def _bo_pend_out(p):
             "id": f"BOP-{p['side']}-{int(p['t_sig'].timestamp())}"}
 
 
-def bo_build(h1, h4tr_all, now, cancelled=frozenset()):
+def bo_build(h1, h4tr_all, now, cancelled=None):
     H1, H4 = pd.Timedelta(hours=1), pd.Timedelta(hours=4)
     h4tr_h1 = closed_on(h4tr_all, H4, h1.index).fillna("Đi ngang")
     side, risk, cap, dhi, dlo = bo_setups(h1, h4tr_h1)
@@ -566,7 +571,7 @@ def last_closed(df, period, now):
     return len(df) - 1 if now - df.index[-1] >= period else len(df) - 2
 
 
-def build(h1_raw, m15_raw, meta, cancelled=frozenset()):
+def build(h1_raw, m15_raw, meta, cancelled=None):
     now = pd.Timestamp.now(tz="UTC")
     H1, H4, M15 = pd.Timedelta(hours=1), pd.Timedelta(hours=4), pd.Timedelta(minutes=15)
     m15 = add_ind(m15_raw)
@@ -696,7 +701,7 @@ def telegram(data, prev):
                 f"Từ {r2(e + d * BO_TRAIL_START * rk)} (1:{BO_TRAIL_START:g}): kéo SL lệnh 2 cách mức lãi cao nhất {TRAIL_GAP:g}R\n")
 
     pd_ = b.get("pending")
-    if pd_ and pd_["id"] not in sent and now_vn - datetime.fromisoformat(pd_["t_sig"]) <= timedelta(hours=4):
+    if pd_ and pd_["id"] not in sent and now_vn < datetime.fromisoformat(pd_["t_exp"]):
         icon = "🟢" if pd_["side"] == "MUA" else "🔴"
         msgs.append((pd_["id"], f"⏳{icon} [Hệ 2 · LỆNH CHỜ] XAUUSD {pd_['side']} LIMIT {pd_['limit']}\n"
                      f"Nến H1 phá {'đỉnh' if pd_['side'] == 'MUA' else 'đáy'} tại {pd_['close']} nhưng SL theo ATR quá xa, nên chờ giá hồi về {pd_['limit']} "
@@ -750,7 +755,10 @@ def telegram(data, prev):
         if _send(text):
             sent.add(key)
             order.append(key)
+            if key.startswith("BOP-") and key.endswith("-x"):  # nhớ lúc báo huỷ: lượt sau giữ nguyên là huỷ từ thời điểm này
+                data.setdefault("bo_cancel", {})[key[:-2]] = pd.Timestamp.now(tz="UTC").isoformat()
     data["tg_sent"] = order[-200:]
+    data["bo_cancel"] = dict(list(data.get("bo_cancel", {}).items())[-50:])
 
 
 def main():
@@ -769,10 +777,15 @@ def main():
     except Exception:
         pass
     # lệnh chờ đã báo huỷ thì giữ nguyên là huỷ, kể cả khi dữ liệu lượt sau lệch vài giá
-    cancelled = frozenset(k[:-2] for k in (prev or {}).get("tg_sent", []) if k.startswith("BOP-") and k.endswith("-x"))
+    cancel_at = dict((prev or {}).get("bo_cancel", {}))
+    for k in (prev or {}).get("tg_sent", []):  # tin huỷ gửi trước khi có bo_cancel: coi như huỷ lúc hết hạn cũ (4 giờ)
+        if k.startswith("BOP-") and k.endswith("-x") and k[:-2] not in cancel_at:
+            cancel_at[k[:-2]] = (pd.Timestamp(int(k[:-2].rsplit("-", 1)[1]), unit="s", tz="UTC") + pd.Timedelta(hours=5)).isoformat()
+    cancelled = {k: pd.Timestamp(v) for k, v in cancel_at.items()}  # thời điểm UTC đã gửi tin huỷ
     data = build(h1, m15, meta, cancelled)
     if prev and not data["demo"]:
         data["tg_sent"] = prev.get("tg_sent", [])
+        data["bo_cancel"] = prev.get("bo_cancel", {})
     telegram(data, prev)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))

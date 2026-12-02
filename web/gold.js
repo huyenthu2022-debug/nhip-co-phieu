@@ -230,9 +230,9 @@
     const fresh = open && pos.t >= m.t[Math.max(last - 3, 0)] ? open : null;
     // Hệ 2: phá đỉnh/đáy 20 nến H1 theo H4 (giống bo_backtest trong engine)
     const bo = (() => {
-      // SL 2,5 ATR H1. Trần 25 giá ở vàng 3.600 (co giãn theo giá), tối đa 30 giá. SL vượt trần: lệnh chờ LIMIT cách mức SL đúng bằng trần, hiệu lực 4 giờ sau khi nến tín hiệu đóng cửa.
+      // SL 2,5 ATR H1. Trần 25 giá ở vàng 3.600 (co giãn theo giá), tối đa 30 giá. SL vượt trần: lệnh chờ LIMIT cách mức SL đúng bằng trần, hiệu lực 12 giờ sau khi nến tín hiệu đóng cửa.
       // Mỗi tín hiệu 2 lệnh: lệnh 1 chốt 1:2,5; lệnh 2 kéo SL từ 1:4, không đặt TP (từ 02/12/2026, trước chốt 1:8). Tối đa 2 tín hiệu (nhồi an toàn).
-      const K = 2.5, TS = 4, TP1 = 2.5, TP2 = null, WAIT = 4, MAXP = 2, cap = c => Math.min(25 * c / 3600, 30);
+      const K = 2.5, TS = 4, TP1 = 2.5, TP2 = null, WAIT = 12, MAXP = 2, cap = c => Math.min(25 * c / 3600, 30);
       const nh = h1.c.length, a1 = atrA(h1), T4h = closedOn(h4, tr4, 14400, h1.t);
       const hi20 = i => Math.max(...h1.h.slice(i - 20, i)), lo20 = i => Math.min(...h1.l.slice(i - 20, i));
       const closedLast = h1.t[nh - 1] + 3600 <= Date.now() / 1000;
@@ -245,7 +245,7 @@
       const add = (d, e, rk, i, tSig, kind) => P.push({ d, side: d > 0 ? "MUA" : "BÁN", entry: e, risk: rk, sl: e - d * rk, slNow: e - d * rk, be: e + d * rk,
         trail: e + d * TS * rk, tp1: e + d * TP1 * rk, tp: TP2 ? e + d * TP2 * rk : null, tpr: TP2, t: h1.t[i], tSig, kind, mx: 0, t1: false, half: false });
       for (let i = Math.min(200, nh - 1); i < nh; i++) {
-        if (pend && h1.t[i] >= pend.t + (WAIT + 1) * 3600) pend = null;  // hết hạn theo giờ: 4 giờ sau khi nến tín hiệu đóng
+        if (pend && h1.t[i] >= pend.t + (WAIT + 1) * 3600) pend = null;  // hết hạn theo giờ: 12 giờ sau khi nến tín hiệu đóng
         if (pend) {
           const d = pend.d;
           if ((d > 0 ? h1.l[i] <= pend.limit : h1.h[i] >= pend.limit) && P.length < MAXP && atBE()) {
@@ -378,7 +378,7 @@
     if (!opens.length && pd) el.innerHTML = pendHtml;
     else if (!opens.length) {
       el.innerHTML = `<div class="label">Hệ 2 · Trạng thái</div><div class="side" style="color:var(--muted)">Chờ tín hiệu</div>
-        <p><b>${b.status}</b></p><p class="sub">Dừng lỗ hiện tại sẽ khoảng ${fmt(b.risk_now)} giá (2,5 ATR H1, trần ${fmt(b.cap_now ?? 25)} giá, không quá 30). SL trong trần: vào ngay khi nến H1 đóng cửa phá vỡ; SL vượt trần: đặt lệnh chờ hồi, hiệu lực 4 giờ sau khi nến tín hiệu đóng cửa. Mỗi tín hiệu 2 lệnh bằng nhau: lệnh 1 chốt 1:2,5, lệnh 2 không đặt TP mà kéo SL theo giá để ôm sóng dài.</p>`;
+        <p><b>${b.status}</b></p><p class="sub">Dừng lỗ hiện tại sẽ khoảng ${fmt(b.risk_now)} giá (2,5 ATR H1, trần ${fmt(b.cap_now ?? 25)} giá, không quá 30). SL trong trần: vào ngay khi nến H1 đóng cửa phá vỡ; SL vượt trần: đặt lệnh chờ hồi, hiệu lực 12 giờ sau khi nến tín hiệu đóng cửa. Mỗi tín hiệu 2 lệnh bằng nhau: lệnh 1 chốt 1:2,5, lệnh 2 không đặt TP mà kéo SL theo giá để ôm sóng dài.</p>`;
     } else {
       el.innerHTML = opens.map((o, n) => {
       const d = o.side === "MUA" ? 1 : -1, risk = Math.abs(o.entry - o.sl), rNow = d * (p - o.entry) / risk;
