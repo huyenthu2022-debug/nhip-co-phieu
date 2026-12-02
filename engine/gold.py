@@ -321,7 +321,7 @@ def backtest(m15, side, lvl, kind, risk, start=200):
 # Nến H1 đóng cửa trên đỉnh cao nhất 20 nến H1 trước đó khi H4 tăng: MUA (BÁN ngược lại). Không lọc EMA.
 # Dừng lỗ 2,5 ATR H1 đặt sau mức phá vỡ. Trần SL 25 giá (ở vàng 3.600, co giãn theo giá) và không bao giờ quá 30 giá.
 #   - SL ≤ trần: vào ngay giá đóng cửa.
-#   - SL > trần: giữ nguyên mức SL cấu trúc, đặt LỆNH CHỜ (limit) cách SL đúng bằng trần, hiệu lực 4 giờ sau khi nến tín hiệu đóng cửa;
+#   - SL > trần: giữ nguyên mức SL cấu trúc, đặt LỆNH CHỜ (limit) cách SL đúng bằng trần, hiệu lực 12 giờ sau khi nến tín hiệu đóng cửa (4 giờ trước 02/12/2026);
 #     huỷ nếu giá chạm mức SL trước khi khớp.
 # Mỗi tín hiệu vào 2 lệnh bằng nhau (vd. 2 × 0,01 lot):
 #   - Lệnh 1 chốt cố định ở 1:2,5.
@@ -334,7 +334,7 @@ def backtest(m15, side, lvl, kind, risk, start=200):
 # 2024–2026 (vàng tăng mạnh) 178 tín hiệu, +124R, hệ số 2,83, sụt 11R. Bản cũ (PR #9) ở 2021–2024: −81R.
 BO_LOOK, BO_ATR = 20, 2.5
 BO_MAX_RISK, BO_CAP_REF, BO_HARD_CAP = 25.0, 3600.0, 30.0  # trần SL 25 giá ở vàng 3.600, tối đa tuyệt đối 30 giá
-BO_WAIT = 4                  # lệnh chờ hiệu lực 4 giờ sau khi nến tín hiệu đóng cửa (tính theo giờ, không theo số nến)
+BO_WAIT = 12                 # lệnh chờ hiệu lực 12 giờ (từ 02/12/2026, trước là 4; M5: +48R/+100R so với +41R/+109R) sau khi nến tín hiệu đóng cửa (tính theo giờ, không theo số nến)
 BO_TP1_R, BO_TP_R = 2.5, None  # lệnh 1 chốt 1:2,5; lệnh 2 không chốt cố định, chỉ thoát khi chạm SL đã kéo (từ 02/12/2026, trước là 1:8)
 BO_TRAIL_START = 4.0          # lệnh 2 bắt đầu kéo SL từ 1:4 (Hệ 1 vẫn 3R)
 BO_MAX_POS = 2
@@ -696,7 +696,7 @@ def telegram(data, prev):
                 f"Từ {r2(e + d * BO_TRAIL_START * rk)} (1:{BO_TRAIL_START:g}): kéo SL lệnh 2 cách mức lãi cao nhất {TRAIL_GAP:g}R\n")
 
     pd_ = b.get("pending")
-    if pd_ and pd_["id"] not in sent and now_vn - datetime.fromisoformat(pd_["t_sig"]) <= timedelta(hours=4):
+    if pd_ and pd_["id"] not in sent and now_vn < datetime.fromisoformat(pd_["t_exp"]):
         icon = "🟢" if pd_["side"] == "MUA" else "🔴"
         msgs.append((pd_["id"], f"⏳{icon} [Hệ 2 · LỆNH CHỜ] XAUUSD {pd_['side']} LIMIT {pd_['limit']}\n"
                      f"Nến H1 phá {'đỉnh' if pd_['side'] == 'MUA' else 'đáy'} tại {pd_['close']} nhưng SL theo ATR quá xa, nên chờ giá hồi về {pd_['limit']} "

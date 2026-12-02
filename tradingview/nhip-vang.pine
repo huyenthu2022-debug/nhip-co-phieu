@@ -330,7 +330,7 @@ alertcondition(opened and pos == -1, "Nhịp Vàng BÁN", "XAUUSD BÁN ngay sau 
 // ---------- Hệ 2: phá đỉnh/đáy 20 nến H1 theo xu hướng H4 (chạy song song, dùng chung cảnh báo) ----------
 // Nến H1 đóng cửa trên đỉnh 20 nến H1 trước đó khi H4 tăng: MUA (BÁN ngược lại). SL 2,5 ATR H1.
 // Trần SL 25 giá (ở vàng 3.600, co giãn theo giá), không bao giờ quá 30 giá.
-//   SL trong trần: vào ngay. SL vượt trần: LỆNH CHỜ (limit) cách mức SL đúng bằng trần, hiệu lực 4 nến H1; huỷ nếu giá chạm SL trước.
+//   SL trong trần: vào ngay. SL vượt trần: LỆNH CHỜ (limit) cách mức SL đúng bằng trần, hiệu lực 12 giờ; huỷ nếu giá chạm SL trước.
 // Mỗi tín hiệu 2 lệnh bằng nhau: lệnh 1 chốt 1:2,5; lệnh 2 tới 1:1 dời SL về giá vào, từ 1:4 kéo SL cách mức lãi cao nhất 1,5R, không đặt TP (0 = không TP; từ 02/12/2026, trước chốt 1:8).
 // Nhồi tối đa 1 tín hiệu: cùng chiều, tín hiệu đầu đã hoà vốn, SL nhồi không vượt qua giá vào tín hiệu đầu.
 useBo   = input.bool(true, "Hệ 2: phá đỉnh/đáy 20 nến H1 theo H4")
@@ -340,7 +340,7 @@ boTrail = input.float(4.0, "Hệ 2: lệnh 2 bắt đầu kéo SL khi đạt (R)
 boTpR   = input.float(0.0, "Hệ 2: lệnh 2 chốt (R, 0 = không TP)", minval = 0, step = 0.5)
 boMaxSl = input.float(25.0, "Hệ 2: trần dừng lỗ (giá, ở mức vàng 3.600)", minval = 5, step = 1)
 boHard  = input.float(30.0, "Hệ 2: dừng lỗ tuyệt đối không quá (giá)", minval = 5, step = 1)
-boWait  = input.int(4, "Hệ 2: lệnh chờ hiệu lực (số nến H1)", minval = 1, maxval = 12)
+boWait  = input.int(12, "Hệ 2: lệnh chờ hiệu lực (giờ)", minval = 1, maxval = 48)
 boBars() =>
     hi20 = ta.highest(high, 20)[1]
     lo20 = ta.lowest(low, 20)[1]
