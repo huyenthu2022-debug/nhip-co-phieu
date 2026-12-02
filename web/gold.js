@@ -136,7 +136,7 @@
   const isoVN = t => new Date((t + 7 * 3600) * 1000).toISOString().slice(0, 16);
   const r2j = x => Math.round(x * 100) / 100;
 
-  function rtCompute(m, h1, h4) {
+  function rtCompute(m, h1, h4, d1) {
     const e50 = emaA(h4.c, 50), e200 = emaA(h4.c, 200);
     const tr4 = h4.c.map((c, i) => (c > e50[i] && e50[i] > e200[i] ? "Tăng" : c < e50[i] && e50[i] < e200[i] ? "Giảm" : "Đi ngang"));
     const a20 = emaA(h1.c, 20), a50 = emaA(h1.c, 50), rs1 = rsiA(h1.c);
@@ -237,7 +237,9 @@
       const nh = h1.c.length, a1 = atrA(h1), T4h = closedOn(h4, tr4, 14400, h1.t);
       const hi20 = i => Math.max(...h1.h.slice(i - 20, i)), lo20 = i => Math.min(...h1.l.slice(i - 20, i));
       const closedLast = h1.t[nh - 1] + 3600 <= Date.now() / 1000;
-      const sd = h1.c.map((c, i) => (i < 20 || (i === nh - 1 && !closedLast) ? 0 : c > hi20(i) && T4h[i] === "Tăng" ? 1 : c < lo20(i) && T4h[i] === "Giảm" ? -1 : 0));
+      // Lọc khung D (từ 02/12/2026): MUA chỉ khi EMA20 D > EMA50 D, BÁN chỉ khi EMA20 D < EMA50 D
+      const de20 = emaA(d1.c, 20), de50 = emaA(d1.c, 50), TD = closedOn(d1, d1.c.map((_, i) => (de20[i] > de50[i] ? 1 : -1)), 86400, h1.t);
+      const sd = h1.c.map((c, i) => (i < 20 || (i === nh - 1 && !closedLast) ? 0 : c > hi20(i) && T4h[i] === "Tăng" && TD[i] === 1 ? 1 : c < lo20(i) && T4h[i] === "Giảm" && TD[i] === -1 ? -1 : 0));
       const tr = []; let P = [], pend = null;
       const atBE = () => P.every(p => p.d * (p.slNow - p.entry) >= 0);
       const canAdd = (d, e, rk) => P.length < MAXP && atBE() && (!P.length || (d === P[0].d && d * ((e - d * rk) - P[0].entry) >= 0));
@@ -276,6 +278,7 @@
       const hiN = Math.max(...h1.h.slice(li - 19, li + 1)), loN = Math.min(...h1.l.slice(li - 19, li + 1));
       let status = pending ? `Lệnh chờ ${pending.side} LIMIT ${pending.limit} (SL ${pending.sl}, ${pending.risk} giá), hiệu lực tới ${pending.t_exp.slice(11, 16)}.` : "";
       if (open) status += (status ? " " : "") + `Đang giữ ${opens.map(o => `tín hiệu ${o.side} từ ${o.entry}`).join(" và ")}.` + (opens.length < MAXP && !pending ? (opens.every(o => o.be_hit) ? " Có thể nhồi thêm 1 tín hiệu cùng chiều nếu SL mới không vượt qua giá vào tín hiệu này." : " Tín hiệu nhồi chỉ vào khi tín hiệu này đã dời SL về giá vào.") : "");
+      else if (!pending && (t4b === "Tăng" || t4b === "Giảm") && TD[li] !== (t4b === "Tăng" ? 1 : -1)) status = `H4 ${t4b.toLowerCase()} nhưng khung D ${TD[li] === 1 ? "tăng" : "giảm"} (EMA20/EMA50): đứng ngoài, chờ 2 khung cùng chiều.`;
       else if (!pending) status = t4b === "Tăng" ? `H4 tăng: chờ nến H1 đóng cửa trên đỉnh 20 nến ${r2j(hiN)} để MUA.`
         : t4b === "Giảm" ? `H4 giảm: chờ nến H1 đóng cửa dưới đáy 20 nến ${r2j(loN)} để BÁN.` : "H4 đi ngang: đứng ngoài.";
       return { status, trend: t4b, open, opens, pending, fresh: pl && pl.t >= h1.t[Math.max(li - 1, 0)] ? opens[opens.length - 1] : null, sigs: sd.map((x, i) => (x ? h1.t[i] : 0)).filter(Boolean), trades: tr,
@@ -312,8 +315,8 @@
     try {
       if (live == null) { const q = await spot(); live = q.price; }
       const p0 = await klines("15m", 2, 0), off = live - p0.c[p0.c.length - 1]; // chênh PAXG so với XAU giao ngay
-      const [m, h1, h4] = await Promise.all([klines("15m", 1000, off), klines("1h", 500, off), klines("4h", 1000, off)]);
-      RT = rtCompute(m, h1, h4);
+      const [m, h1, h4, d1] = await Promise.all([klines("15m", 1000, off), klines("1h", 500, off), klines("4h", 1000, off), klines("1d", 300, off)]);
+      RT = rtCompute(m, h1, h4, d1);
       if (applyRT()) render(); else paintMeta();
       checkAlerts();
     } catch (e) { RT = null; }

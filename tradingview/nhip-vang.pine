@@ -348,6 +348,9 @@ boBars() =>
     [close[1], hi20[1], lo20[1], a[1], time[1]]
 [hC, hHi, hLo, hAtr, hT] = request.security(syminfo.tickerid, "60", boBars(), lookahead = barmerge.lookahead_on)
 newH1 = hT != hT[1]
+// Lọc khung D: EMA20 D so với EMA50 D của ngày đã đóng
+boD = input.bool(true, "Hệ 2: lọc xu hướng khung D (EMA20/EMA50)")
+dUp = request.security(syminfo.tickerid, "D", ta.ema(close, 20)[1] > ta.ema(close, 50)[1], lookahead = barmerge.lookahead_on)
 boCap(float px) => math.min(boMaxSl * px / 3600, boHard)
 
 // Tối đa 2 tín hiệu Hệ 2 cùng lúc: tín hiệu mới chỉ vào khi mọi tín hiệu đang giữ đã dời SL về giá vào (rủi ro mở ≤ 1R)
@@ -509,7 +512,7 @@ if array.size(bps) > 0
 
 // 3) Tín hiệu mới khi nến H1 vừa đóng
 if useBo and newH1 and not na(hHi) and pD == 0 and array.size(bps) < boMaxPos and boAllBe()
-    bDir = hC > hHi and h4 == 1 ? 1 : hC < hLo and h4 == -1 ? -1 : 0
+    bDir = hC > hHi and h4 == 1 and (not boD or dUp) ? 1 : hC < hLo and h4 == -1 and (not boD or not dUp) ? -1 : 0
     if bDir != 0 and hAtr > 0
         rk = boAtrK * hAtr
         cp = boCap(hC)

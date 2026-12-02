@@ -327,7 +327,9 @@ def backtest(m15, side, lvl, kind, risk, start=200):
 #   - Lệnh 1 chốt cố định ở 1:2,5.
 #   - Lệnh 2 tới 1:1 dời SL về giá vào, từ 1:4 kéo SL cách mức lãi cao nhất 1,5R, chốt hẳn ở 1:8.
 # Tối đa 2 tín hiệu cùng lúc: tín hiệu nhồi phải cùng chiều, tín hiệu đầu đã hoà vốn, SL nhồi không vượt giá vào tín hiệu đầu.
-# Kiểm định (sau phí, R tính trung bình 2 lệnh): 2021–2024 (vàng đi ngang) 228 tín hiệu, +37R, hệ số 1,35, sụt 8R;
+# Lọc khung D (từ 02/12/2026): chỉ MUA khi EMA20 D > EMA50 D, chỉ BÁN khi EMA20 D < EMA50 D.
+# Kiểm định trên nến M5 (sau phí): 2021–2024 +40R (hệ số 1,46, sụt 10R) so với +27R khi không lọc; 2024–2026 +106R (2,76) so với +110R (2,57).
+# Kiểm định cũ (trước lọc D, sau phí, R tính trung bình 2 lệnh): 2021–2024 (vàng đi ngang) 228 tín hiệu, +37R, hệ số 1,35, sụt 8R;
 # 2024–2026 (vàng tăng mạnh) 178 tín hiệu, +124R, hệ số 2,83, sụt 11R. Bản cũ (PR #9) ở 2021–2024: −81R.
 BO_LOOK, BO_ATR = 20, 2.5
 BO_MAX_RISK, BO_CAP_REF, BO_HARD_CAP = 25.0, 3600.0, 30.0  # trần SL 25 giá ở vàng 3.600, tối đa tuyệt đối 30 giá
@@ -341,11 +343,21 @@ def bo_cap(close):
     return np.minimum(BO_MAX_RISK * np.asarray(close, dtype=float) / BO_CAP_REF, BO_HARD_CAP)
 
 
+def bo_dtrend(h1):
+    """Xu hướng khung D đã đóng cho từng nến H1: 1 khi EMA20 D > EMA50 D, −1 khi ngược lại."""
+    d1 = h1["close"].resample("1D").last().dropna()
+    e20, e50 = d1.ewm(span=20, adjust=False).mean(), d1.ewm(span=50, adjust=False).mean()
+    return closed_on(pd.Series(np.where(e20 > e50, 1, -1), index=d1.index), pd.Timedelta(days=1), h1.index).fillna(0).to_numpy()
+
+
 def bo_setups(h1, h4tr_h1):
-    """Trả về (chiều tín hiệu, SL theo ATR chưa cắt trần, trần SL, đỉnh 20, đáy 20)."""
+    """Trả về (chiều tín hiệu, SL theo ATR chưa cắt trần, trần SL, đỉnh 20, đáy 20).
+    Lọc khung D (từ 02/12/2026): MUA chỉ khi EMA20 D > EMA50 D, BÁN chỉ khi EMA20 D < EMA50 D."""
     dhi = h1["high"].rolling(BO_LOOK).max().shift(1)
     dlo = h1["low"].rolling(BO_LOOK).min().shift(1)
-    side = np.where((h1["close"] > dhi) & (h4tr_h1 == "Tăng"), 1, np.where((h1["close"] < dlo) & (h4tr_h1 == "Giảm"), -1, 0))
+    dtr = bo_dtrend(h1)
+    side = np.where((h1["close"] > dhi) & (h4tr_h1 == "Tăng") & (dtr == 1), 1,
+                    np.where((h1["close"] < dlo) & (h4tr_h1 == "Giảm") & (dtr == -1), -1, 0))
     return side, BO_ATR * h1["atr"].to_numpy(), bo_cap(h1["close"].to_numpy()), dhi, dlo
 
 
@@ -466,7 +478,10 @@ def bo_build(h1, h4tr_all, now):
             status += (" Có thể nhồi thêm 1 tín hiệu cùng chiều nếu SL mới không vượt qua giá vào tín hiệu này." if all(o["be_hit"] for o in opens)
                        else " Tín hiệu nhồi chỉ vào khi tín hiệu này đã dời SL về giá vào.")
     elif not pending:
-        if t4 == "Tăng":
+        dnow = int(bo_dtrend(h1)[i_h])
+        if t4 in ("Tăng", "Giảm") and dnow != (1 if t4 == "Tăng" else -1):
+            status = f"H4 {t4.lower()} nhưng khung D {'tăng' if dnow == 1 else 'giảm'} (EMA20/EMA50): đứng ngoài, chờ 2 khung cùng chiều."
+        elif t4 == "Tăng":
             status = f"H4 tăng: chờ nến H1 đóng cửa trên đỉnh 20 nến {r2(h1['high'].iloc[i_h - BO_LOOK + 1:i_h + 1].max())} để MUA."
         elif t4 == "Giảm":
             status = f"H4 giảm: chờ nến H1 đóng cửa dưới đáy 20 nến {r2(h1['low'].iloc[i_h - BO_LOOK + 1:i_h + 1].min())} để BÁN."
@@ -477,7 +492,7 @@ def bo_build(h1, h4tr_all, now):
             "pending": pending, "dropped": recent_drop, "max_pos": BO_MAX_POS,
             "stats": stats(trades), "trades": [trade_out(x) for x in trades[-30:]][::-1],
             "atr_h1": r2(last["atr"]), "risk_now": r2(min(BO_ATR * last["atr"], float(bo_cap(last["close"])))),
-            "cap_now": r2(float(bo_cap(last["close"]))), "trail_r": BO_TRAIL_START, "atr_k": BO_ATR, "tp_r": BO_TP_R, "tp1_r": BO_TP1_R,
+            "cap_now": r2(float(bo_cap(last["close"]))), "trail_r": BO_TRAIL_START, "atr_k": BO_ATR, "tp_r": BO_TP_R, "tp1_r": BO_TP1_R, "d_trend": int(bo_dtrend(h1)[i_h]),
             "wait": BO_WAIT}
 
 
