@@ -12,6 +12,17 @@ def get(url, headers=None):
         return r.read()
 
 
+def api(t0, t1):
+    start, end, rows = int(t0.timestamp() * 1000), int(t1.timestamp() * 1000), []
+    while start < end:
+        k = json.loads(get(f"https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval=5m&limit=1000&startTime={start}&endTime={end}"))
+        if not k:
+            break
+        rows += [r[:6] for r in k]
+        start = k[-1][0] + 1
+    return pd.DataFrame(rows)
+
+
 def binance():
     frames = []
     y, m = 2021, 1
@@ -23,20 +34,12 @@ def binance():
             df = pd.read_csv(z.open(z.namelist()[0]), header=None, usecols=range(6))
             frames.append(df)
         except Exception as e:
-            print("thiếu", url, e, file=sys.stderr)
+            print("thiếu", url, e, "→ lấy qua API", file=sys.stderr)
+            frames.append(api(datetime(y, m, 1, tzinfo=timezone.utc), datetime(y + (m == 12), m % 12 + 1, 1, tzinfo=timezone.utc)))
         m += 1
         if m > 12:
             y, m = y + 1, 1
-    # tháng hiện tại từ API
-    start = int(datetime(today.year, today.month, 1, tzinfo=timezone.utc).timestamp() * 1000)
-    while True:
-        k = json.loads(get(f"https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval=5m&limit=1000&startTime={start}"))
-        if not k:
-            break
-        frames.append(pd.DataFrame([r[:6] for r in k]))
-        start = k[-1][0] + 1
-        if len(k) < 1000:
-            break
+    frames.append(api(datetime(today.year, today.month, 1, tzinfo=timezone.utc), datetime.now(timezone.utc)))
     df = pd.concat(frames, ignore_index=True)
     df.columns = ["t", "open", "high", "low", "close", "volume"]
     t = df["t"].astype("int64")
