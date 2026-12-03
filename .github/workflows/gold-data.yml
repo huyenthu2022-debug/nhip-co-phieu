@@ -1,0 +1,26 @@
+# Tải dữ liệu M5 vàng cho nghiên cứu vốn nhỏ, chỉ chạy trên nhánh claude/gold-data.
+name: Tải dữ liệu backtest vàng
+on:
+  push:
+    branches: [claude/gold-data]
+    paths: [research/fetch_data.py, .github/workflows/gold-data.yml]
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OANDA_TOKEN: ${{ secrets.OANDA_TOKEN }}
+      OANDA_ENV: ${{ secrets.OANDA_ENV }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt
+      - run: python research/fetch_data.py
+      - name: Lưu dữ liệu
+        run: |
+          git add research/data
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Dữ liệu M5 vàng cho backtest" || exit 0
+          git push -q origin HEAD:claude/gold-data
