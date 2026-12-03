@@ -3,7 +3,7 @@ import lzma, struct, sys, urllib.request, time, os
 from concurrent.futures import ThreadPoolExecutor
 import pandas as pd
 
-SYMS = ["USA500IDXUSD", "USATECHIDXUSD", "LIGHTCMDUSD", "DEUIDXEUR"]
+SYMS = ["LIGHTCMDUSD", "USATECHIDXUSD", "USA500IDXUSD"]
 os.makedirs("out", exist_ok=True)
 
 def get(url):
@@ -28,9 +28,16 @@ def month(a):
 
 for sym in SYMS:
     t0 = time.time()
-    jobs = [(sym, y, m) for y in range(2021, 2027) for m in range(1, 13) if (y, m) <= (2026, 12)]
-    with ThreadPoolExecutor(3) as ex:
-        rows = [r for part in ex.map(month, jobs) for r in part]
+    jobs = [(sym, y, m) for y in range(2021, 2027) for m in range(1, 13) if (y, m) <= (2026, 11)]
+    if sym == "USA500IDXUSD":
+        jobs = [(sym, 2023, 5), (sym, 2024, 8), (sym, 2026, 1)]
+    with ThreadPoolExecutor(2) as ex:
+        parts = dict(zip(jobs, ex.map(month, jobs)))
+    for _ in range(3):  # tải lại tháng lỗi
+        for jb in [jb for jb, p in parts.items() if not p]:
+            time.sleep(20)
+            parts[jb] = month(jb)
+    rows = [r for p in parts.values() for r in p]
     df = pd.DataFrame(rows, columns=["t", "open", "close", "low", "high", "volume"]).set_index("t").sort_index()
     df = df[df.volume > 0]
     df.to_pickle(f"out/{sym}.pkl")
