@@ -1,0 +1,23 @@
+# Đầu mỗi tháng (9h sáng giờ VN ngày 1): chạy lại backtest Hệ 2 + Hệ 3 với dữ liệu mới và các biến thể thông số lân cận,
+# gửi báo cáo ngắn qua ntfy. Không tự đổi thông số bot; chỉ gợi ý khi một biến thể tốt hơn rõ rệt (xem engine/recheck.py).
+name: Kiểm tra bot hằng tháng
+on:
+  schedule:
+    - cron: "0 2 1 * *"
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  recheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt
+      - env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC || 'nhipvang-9527e5cd76' }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python engine/recheck.py
