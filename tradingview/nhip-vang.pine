@@ -334,7 +334,7 @@ alertcondition(opened and pos == -1, "Nhịp Vàng BÁN", "XAUUSD BÁN ngay sau 
 // Mỗi tín hiệu 2 lệnh bằng nhau: lệnh 1 chốt 1:2,5; lệnh 2 tới 1:1 dời SL về giá vào, từ 1:4 kéo SL cách mức lãi cao nhất 1,5R, không đặt TP (0 = không TP; từ 02/12/2026, trước chốt 1:8).
 // Nhồi tối đa 2 tín hiệu (tổng 3): cùng chiều, mọi tín hiệu đang giữ đã hoà vốn, SL nhồi không vượt qua giá vào tín hiệu đầu.
 // Hệ 3 (từ 02/12/2026): cùng cách vào/thoát nhưng phá đỉnh/đáy 80 nến M30, thêm lọc H1 cùng chiều và xu hướng D đủ mạnh
-// (EMA20 D cách EMA50 D ≥ 1 ATR ngày), kéo SL lệnh 2 từ 1:5, tối đa 2 tín hiệu. Muốn theo dõi cả hai hệ: thêm chỉ báo này
+// (EMA20 D cách EMA50 D ≥ 1 ATR ngày), kéo SL lệnh 2 từ 1:5, tối đa 3 tín hiệu. Muốn theo dõi cả hai hệ: thêm chỉ báo này
 // vào chart 2 lần, một lần chọn "Hệ 2 (H1)", một lần chọn "Hệ 3 (M30)" (tắt Hệ 1 ở bản thứ hai).
 useBo   = input.bool(true, "Hệ 2/3: phá đỉnh/đáy theo H4")
 boMode  = input.string("Hệ 2 (H1)", "Chạy hệ", options = ["Hệ 2 (H1)", "Hệ 3 (M30)"])
@@ -366,8 +366,8 @@ dGap = request.security(syminfo.tickerid, "D", ((ta.ema(close, 20) - ta.ema(clos
 boCap(float px) => math.min(boMaxSl * px / 3600, boHard)
 
 // Tối đa 3 tín hiệu Hệ 2 cùng lúc: tín hiệu mới chỉ vào khi mọi tín hiệu đang giữ đã dời SL về giá vào (rủi ro mở ≤ 1R)
-boMaxPosIn = input.int(3, "Hệ 2: số tín hiệu tối đa cùng lúc (Hệ 3 luôn 2)", minval = 1, maxval = 5)
-boMaxPos = isM30 ? 2 : boMaxPosIn
+boMaxPosIn = input.int(3, "Hệ 2: số tín hiệu tối đa cùng lúc (Hệ 3 luôn 3)", minval = 1, maxval = 5)
+boMaxPos = isM30 ? 3 : boMaxPosIn
 type BoPos
     int   d
     float e
