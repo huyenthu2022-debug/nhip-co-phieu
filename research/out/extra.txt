@@ -1,0 +1,99 @@
+SIM Hệ 1 | Thường, cố định 0,01 lot | -1 |dd 100.7 |min -1 | 110 425
+SIM Hệ 1 | Thường, rủi ro 2%, tối đa 5% | 80 |dd 62.4 |min 80 | 74 461
+SIM Hệ 1 | Cent, rủi ro 1% | 146 |dd 74.7 |min 52 | 535 0
+SIM Hệ 1 | Cent, rủi ro 2% | 98 |dd 93.6 |min 13 | 535 0
+SIM Hệ 1 | Cent, rủi ro 3% | 54 |dd 98.2 |min 4 | 535 0
+SIM Hệ 1 | Cent, rủi ro 2%, dừng ngày -4% | 98 |dd 93.6 |min 14 | 532 3
+SIM Hệ 2 | Thường, cố định 0,01 lot | 9250 |dd 23.7 |min 199 | 402 0
+SIM Hệ 2 | Thường, rủi ro 2%, tối đa 5% | 200 |dd 0.0 |min 200 | 0 402
+SIM Hệ 2 | Cent, rủi ro 1% | 1396 |dd 8.5 |min 200 | 402 0
+SIM Hệ 2 | Cent, rủi ro 2% | 8825 |dd 16.8 |min 200 | 402 0
+SIM Hệ 2 | Cent, rủi ro 3% | 44878 |dd 24.4 |min 200 | 402 0
+SIM Hệ 2 | Cent, rủi ro 2%, dừng ngày -4% | 8825 |dd 16.8 |min 200 | 402 0
+SIM Hệ 3 | Thường, cố định 0,01 lot | 7 |dd 96.5 |min 7 | 31 231
+SIM Hệ 3 | Thường, rủi ro 2%, tối đa 5% | 226 |dd 5.9 |min 200 | 5 257
+SIM Hệ 3 | Cent, rủi ro 1% | 869 |dd 9.9 |min 180 | 262 0
+SIM Hệ 3 | Cent, rủi ro 2% | 3490 |dd 19.7 |min 161 | 262 0
+SIM Hệ 3 | Cent, rủi ro 3% | 11839 |dd 28.6 |min 143 | 262 0
+SIM Hệ 3 | Cent, rủi ro 2%, dừng ngày -4% | 3490 |dd 19.7 |min 161 | 262 0
+SIM Hệ 2+3 | Thường, cố định 0,01 lot | 16085 |dd 57.7 |min 111 | 664 0
+SIM Hệ 2+3 | Thường, rủi ro 2%, tối đa 5% | 226 |dd 5.9 |min 200 | 5 659
+SIM Hệ 2+3 | Cent, rủi ro 1% | 5755 |dd 12.5 |min 192 | 664 0
+SIM Hệ 2+3 | Cent, rủi ro 2% | 106043 |dd 24.1 |min 185 | 664 0
+SIM Hệ 2+3 | Cent, rủi ro 3% | 1176767 |dd 34.9 |min 177 | 664 0
+SIM Hệ 2+3 | Cent, rủi ro 2%, dừng ngày -4% | 97207 |dd 24.1 |min 185 | 659 5
+SIM Hệ 1+2+3 | Thường, cố định 0,01 lot | -1 |dd 100.2 |min -1 | 104 1095
+SIM Hệ 1+2+3 | Thường, rủi ro 2%, tối đa 5% | 80 |dd 62.4 |min 80 | 74 1125
+SIM Hệ 1+2+3 | Cent, rủi ro 1% | 3356 |dd 59.3 |min 84 | 1199 0
+SIM Hệ 1+2+3 | Cent, rủi ro 2% | 32338 |dd 84.7 |min 32 | 1199 0
+SIM Hệ 1+2+3 | Cent, rủi ro 3% | 127956 |dd 94.6 |min 12 | 1199 0
+SIM Hệ 1+2+3 | Cent, rủi ro 2%, dừng ngày -4% | 35144 |dd 84.5 |min 33 | 1185 14
+MC {'combo': 'Hệ 1', 'risk_pct': 1.0, 'trades_per_run': 91, 'median_end': 189.0, 'p5_end': 151.0, 'p95_end': 245.0, 'p_loss': 64.3, 'p_dd30': 3.0, 'p_dd50': 0.0, 'median_dd': 16.1}
+MC {'combo': 'Hệ 1', 'risk_pct': 2.0, 'trades_per_run': 91, 'median_end': 175.0, 'p5_end': 112.0, 'p95_end': 291.0, 'p_loss': 66.7, 'p_dd30': 50.5, 'p_dd50': 3.9, 'median_dd': 30.2}
+MC {'combo': 'Hệ 1', 'risk_pct': 3.0, 'trades_per_run': 91, 'median_end': 158.0, 'p5_end': 82.0, 'p95_end': 337.0, 'p_loss': 69.2, 'p_dd30': 82.5, 'p_dd50': 29.4, 'median_dd': 42.3}
+MC {'combo': 'Hệ 2', 'risk_pct': 1.0, 'trades_per_run': 69, 'median_end': 279.0, 'p5_end': 221.0, 'p95_end': 360.0, 'p_loss': 0.8, 'p_dd30': 0.0, 'p_dd50': 0.0, 'median_dd': 5.9}
+MC {'combo': 'Hệ 2', 'risk_pct': 2.0, 'trades_per_run': 69, 'median_end': 380.0, 'p5_end': 241.0, 'p95_end': 627.0, 'p_loss': 0.9, 'p_dd30': 0.1, 'p_dd50': 0.0, 'median_dd': 11.5}
+MC {'combo': 'Hệ 2', 'risk_pct': 3.0, 'trades_per_run': 69, 'median_end': 508.0, 'p5_end': 259.0, 'p95_end': 1065.0, 'p_loss': 1.0, 'p_dd30': 3.4, 'p_dd50': 0.1, 'median_dd': 16.9}
+MC {'combo': 'Hệ 3', 'risk_pct': 1.0, 'trades_per_run': 45, 'median_end': 261.0, 'p5_end': 214.0, 'p95_end': 323.0, 'p_loss': 1.2, 'p_dd30': 0.0, 'p_dd50': 0.0, 'median_dd': 4.2}
+MC {'combo': 'Hệ 3', 'risk_pct': 2.0, 'trades_per_run': 45, 'median_end': 334.0, 'p5_end': 227.0, 'p95_end': 511.0, 'p_loss': 1.4, 'p_dd30': 0.0, 'p_dd50': 0.0, 'median_dd': 8.2}
+MC {'combo': 'Hệ 3', 'risk_pct': 3.0, 'trades_per_run': 45, 'median_end': 422.0, 'p5_end': 237.0, 'p95_end': 788.0, 'p_loss': 1.6, 'p_dd30': 1.2, 'p_dd50': 0.0, 'median_dd': 12.2}
+MC {'combo': 'Hệ 2+3', 'risk_pct': 1.0, 'trades_per_run': 114, 'median_end': 364.0, 'p5_end': 267.0, 'p95_end': 506.0, 'p_loss': 0.1, 'p_dd30': 0.0, 'p_dd50': 0.0, 'median_dd': 6.4}
+MC {'combo': 'Hệ 2+3', 'risk_pct': 2.0, 'trades_per_run': 114, 'median_end': 637.0, 'p5_end': 348.0, 'p95_end': 1218.0, 'p_loss': 0.1, 'p_dd30': 0.3, 'p_dd50': 0.0, 'median_dd': 12.5}
+MC {'combo': 'Hệ 2+3', 'risk_pct': 3.0, 'trades_per_run': 114, 'median_end': 1075.0, 'p5_end': 440.0, 'p95_end': 2802.0, 'p_loss': 0.1, 'p_dd30': 6.2, 'p_dd50': 0.0, 'median_dd': 18.4}
+MC {'combo': 'Hệ 1+2+3', 'risk_pct': 1.0, 'trades_per_run': 204, 'median_end': 346.0, 'p5_end': 235.0, 'p95_end': 520.0, 'p_loss': 0.9, 'p_dd30': 0.1, 'p_dd50': 0.0, 'median_dd': 11.2}
+MC {'combo': 'Hệ 1+2+3', 'risk_pct': 2.0, 'trades_per_run': 204, 'median_end': 562.0, 'p5_end': 261.0, 'p95_end': 1256.0, 'p_loss': 1.3, 'p_dd30': 13.8, 'p_dd50': 0.2, 'median_dd': 21.4}
+MC {'combo': 'Hệ 1+2+3', 'risk_pct': 3.0, 'trades_per_run': 204, 'median_end': 865.0, 'p5_end': 279.0, 'p95_end': 2833.0, 'p_loss': 1.6, 'p_dd30': 53.7, 'p_dd50': 4.2, 'median_dd': 30.8}
+Y Hệ 1 2021 110 -0.39 -42.9 0.29 45.6
+Y Hệ 1 2022 57 -0.583 -33.3 0.1 33.3
+Y Hệ 1 2023 66 -0.478 -31.6 0.26 31.6
+Y Hệ 1 2024 68 -0.374 -25.4 0.35 25.4
+Y Hệ 1 2025 111 0.665 73.8 2.6 6.3
+Y Hệ 1 2026 123 0.301 37.0 1.6 11.5
+Y Hệ 2 2021 29 0.059 1.7 1.12 5.2
+Y Hệ 2 2022 77 0.162 12.4 1.42 6.3
+Y Hệ 2 2023 59 0.358 21.1 1.8 6.3
+Y Hệ 2 2024 51 0.612 31.2 2.44 6.8
+Y Hệ 2 2025 113 0.778 87.9 3.19 9.2
+Y Hệ 2 2026 73 0.659 48.1 2.68 6.1
+Y Hệ 3 2021 7 -0.744 -5.2 0.0 5.2
+Y Hệ 3 2022 22 -0.028 -0.6 0.94 4.4
+Y Hệ 3 2023 29 0.062 1.8 1.13 5.3
+Y Hệ 3 2024 36 0.37 13.3 1.85 8.1
+Y Hệ 3 2025 98 1.134 111.1 5.11 3.2
+Y Hệ 3 2026 70 0.601 42.1 2.64 5.1
+Y Hệ 2+3 2021 36 -0.097 -3.5 0.81 7.7
+Y Hệ 2+3 2022 99 0.12 11.8 1.3 7.3
+Y Hệ 2+3 2023 88 0.261 23.0 1.57 7.4
+Y Hệ 2+3 2024 87 0.512 44.5 2.19 9.0
+Y Hệ 2+3 2025 211 0.943 199.0 3.96 7.4
+Y Hệ 2+3 2026 143 0.631 90.2 2.66 9.2
+Y Hệ 1+2+3 2021 146 -0.318 -46.4 0.41 49.3
+Y Hệ 1+2+3 2022 156 -0.137 -21.4 0.72 27.5
+Y Hệ 1+2+3 2023 154 -0.056 -8.6 0.9 19.2
+Y Hệ 1+2+3 2024 155 0.123 19.1 1.25 12.2
+Y Hệ 1+2+3 2025 322 0.847 272.8 3.41 9.6
+Y Hệ 1+2+3 2026 266 0.478 127.2 2.1 17.5
+STRESS Hệ 2 {'risk_pct': 1.0, 'trades_per_run': 57, 'median_end': 224.0, 'p5_end': 187.0, 'p95_end': 270.0, 'p_loss': 15.1, 'p_dd30': 0.0, 'p_dd50': 0.0, 'median_dd': 6.8}
+STRESS Hệ 2 {'risk_pct': 2.0, 'trades_per_run': 57, 'median_end': 248.0, 'p5_end': 173.0, 'p95_end': 357.0, 'p_loss': 16.5, 'p_dd30': 1.3, 'p_dd50': 0.0, 'median_dd': 13.3}
+STRESS Hệ 2 {'risk_pct': 3.0, 'trades_per_run': 57, 'median_end': 272.0, 'p5_end': 158.0, 'p95_end': 467.0, 'p_loss': 17.5, 'p_dd30': 11.4, 'p_dd50': 0.2, 'median_dd': 19.5}
+SPREAD0.7 Hệ 2 0.01 1277 8.4
+SPREAD0.7 Hệ 2 0.02 7549 17.1
+YEAR Hệ 2 2021 30 1%: 208$ dd3% | 2%: 214$ dd6% | 3%: 221$ dd9%
+YEAR Hệ 2 2022 77 1%: 227$ dd5% | 2%: 260$ dd10% | 3%: 292$ dd15%
+YEAR Hệ 2 2023 58 1%: 244$ dd6% | 2%: 288$ dd12% | 3%: 333$ dd17%
+YEAR Hệ 2 2024 51 1%: 269$ dd5% | 2%: 356$ dd11% | 3%: 453$ dd17%
+YEAR Hệ 2 2025 113 1%: 448$ dd8% | 2%: 950$ dd16% | 3%: 1918$ dd24%
+YEAR Hệ 2 2026 73 1%: 308$ dd6% | 2%: 473$ dd11% | 3%: 726$ dd16%
+STREAK Hệ 2 14 underwater days 190
+STRESS Hệ 2+3 {'risk_pct': 1.0, 'trades_per_run': 77, 'median_end': 221.0, 'p5_end': 181.0, 'p95_end': 274.0, 'p_loss': 21.0, 'p_dd30': 0.0, 'p_dd50': 0.0, 'median_dd': 8.6}
+STRESS Hệ 2+3 {'risk_pct': 2.0, 'trades_per_run': 77, 'median_end': 240.0, 'p5_end': 163.0, 'p95_end': 367.0, 'p_loss': 22.7, 'p_dd30': 5.9, 'p_dd50': 0.0, 'median_dd': 16.7}
+STRESS Hệ 2+3 {'risk_pct': 3.0, 'trades_per_run': 77, 'median_end': 257.0, 'p5_end': 144.0, 'p95_end': 482.0, 'p_loss': 24.6, 'p_dd30': 26.7, 'p_dd50': 1.5, 'median_dd': 24.3}
+SPREAD0.7 Hệ 2+3 0.01 4932 14.5
+SPREAD0.7 Hệ 2+3 0.02 78949 27.6
+YEAR Hệ 2+3 2021 37 1%: 195$ dd6% | 2%: 193$ dd12% | 3%: 188$ dd17%
+YEAR Hệ 2+3 2022 100 1%: 225$ dd7% | 2%: 256$ dd14% | 3%: 283$ dd20%
+YEAR Hệ 2+3 2023 86 1%: 244$ dd7% | 2%: 290$ dd14% | 3%: 326$ dd20%
+YEAR Hệ 2+3 2024 87 1%: 301$ dd8% | 2%: 424$ dd15% | 3%: 558$ dd22%
+YEAR Hệ 2+3 2025 211 1%: 1157$ dd7% | 2%: 5598$ dd13% | 3%: 20808$ dd20%
+YEAR Hệ 2+3 2026 143 1%: 428$ dd8% | 2%: 931$ dd17% | 3%: 1705$ dd24%
+STREAK Hệ 2+3 14 underwater days 377
