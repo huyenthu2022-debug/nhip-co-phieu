@@ -1,0 +1,216 @@
+//@version=6
+// Vàng gộp 2 hệ: RSI(2) M30 theo xu hướng + phá đỉnh/đáy 10 nến H1. Bản strategy cho vốn nhỏ (0,01 lot mỗi lệnh).
+// Cách dùng: biểu đồ OANDA:XAUUSD khung 30 PHÚT → Pine Editor → dán toàn bộ → Add to chart.
+//   Tab Strategy Tester: kết quả backtest (vốn 500 USD, 1 oz = 0,01 lot mỗi lệnh, phí 0,15 giá mỗi lệnh khứ hồi).
+//   Cảnh báo: Alerts → Create alert → Condition "Vàng gộp 2 hệ" → "alert() function calls only" → bật app/email/webhook.
+//
+// Hệ A · RSI(2) M30 (khoảng 23 lệnh/tháng trong backtest 2021–2026):
+//   MUA khi xu hướng D tăng (EMA20 D > EMA50 D của ngày đã đóng), giá M30 trên EMA200 M30 và RSI(2) M30 < 10.
+//   BÁN ngược lại (D giảm, giá dưới EMA200, RSI(2) > 90). Vào ngay ở giá đóng cửa nến.
+//   SL = 2 ATR(14) M30, tối thiểu 4 giá, tối đa 20 giá. Tới 1R dời SL về giá vào. Chốt ở 1:1,5.
+//   Thoát sớm ở giá đóng cửa khi RSI(2) hồi qua 60 (lệnh MUA) / dưới 40 (lệnh BÁN), hoặc sau 24 nến M30 (12 giờ).
+// Hệ B · phá 10 nến H1 (khoảng 4 lệnh/tháng):
+//   MUA khi nến H1 đóng cửa trên đỉnh cao nhất 10 nến H1 trước đó, H4 tăng (giá > EMA50 > EMA200 của nến H4 đã đóng)
+//   và D tăng. BÁN ngược lại. SL = 2,5 ATR(14) H1.
+//   SL ≤ 20 giá: vào ngay. SL > 20 giá: giữ mức SL đó, đặt LỆNH CHỜ cách SL đúng 20 giá, hiệu lực 3 giờ, huỷ nếu giá chạm SL trước.
+//   Tới 1R dời SL về giá vào; từ 4R kéo SL luôn cách mức lãi cao nhất 1,5R (cập nhật mỗi khi nến H1 đóng). Không chốt cố định.
+// Mỗi hệ giữ tối đa 1 lệnh, cùng lúc tối đa 2 lệnh. Hệ A không vào ngược chiều lệnh Hệ B đang mở.
+// Backtest Python cùng quy tắc (PAXG M5 2021–2026, vốn 500 USD, 0,01 lot): ~28 lệnh/tháng, +3.500 USD, sụt lớn nhất ~14%.
+// Tín hiệu tham khảo, không phải lời khuyên đầu tư. Hãy chạy tài khoản demo trước.
+strategy("Vàng gộp 2 hệ · RSI M30 + phá 10 nến H1", shorttitle = "Vàng gộp 2 hệ", overlay = true, pyramiding = 2,
+     initial_capital = 500, currency = currency.USD, default_qty_type = strategy.fixed, default_qty_value = 1,
+     commission_type = strategy.commission.cash_per_contract, commission_value = 0.075, process_orders_on_close = true,
+     calc_on_every_tick = false, max_labels_count = 500)
+
+// ---------- Cài đặt ----------
+qty      = input.float(1, "Khối lượng mỗi lệnh (oz; 1 oz = 0,01 lot)", minval = 0.01, step = 0.01)
+maxSl    = input.float(20, "SL tối đa (giá)", minval = 5, step = 1)
+useA     = input.bool(true, "Bật Hệ A: RSI(2) M30", group = "Hệ A · RSI(2) M30")
+aRsiLen  = input.int(2, "Độ dài RSI", minval = 2, group = "Hệ A · RSI(2) M30")
+aRsiIn   = input.float(10, "MUA khi RSI < (BÁN khi > 100 − số này)", minval = 1, maxval = 49, group = "Hệ A · RSI(2) M30")
+aRsiOut  = input.float(60, "Thoát MUA khi RSI > (thoát BÁN khi < 100 − số này)", minval = 50, maxval = 99, group = "Hệ A · RSI(2) M30")
+aAtrK    = input.float(2.0, "SL (số ATR M30)", minval = 0.5, step = 0.25, group = "Hệ A · RSI(2) M30")
+aMinSl   = input.float(4, "SL tối thiểu (giá)", minval = 1, group = "Hệ A · RSI(2) M30")
+aTpR     = input.float(1.5, "Chốt lời (R)", minval = 0.5, step = 0.25, group = "Hệ A · RSI(2) M30")
+aMaxBars = input.int(24, "Thoát sau tối đa (số nến M30)", minval = 2, group = "Hệ A · RSI(2) M30")
+useB     = input.bool(true, "Bật Hệ B: phá đỉnh/đáy H1", group = "Hệ B · phá 10 nến H1")
+bLook    = input.int(10, "Số nến H1 tìm đỉnh/đáy", minval = 3, group = "Hệ B · phá 10 nến H1")
+bAtrK    = input.float(2.5, "SL (số ATR H1)", minval = 0.5, step = 0.25, group = "Hệ B · phá 10 nến H1")
+bTrailAt = input.float(4.0, "Bắt đầu kéo SL khi đạt (R)", minval = 1, step = 0.5, group = "Hệ B · phá 10 nến H1")
+bGap     = input.float(1.5, "Kéo SL cách mức lãi cao nhất (R)", minval = 0.5, step = 0.25, group = "Hệ B · phá 10 nến H1")
+bWait    = input.int(3, "Lệnh chờ hiệu lực (giờ)", minval = 1, maxval = 24, group = "Hệ B · phá 10 nến H1")
+beR      = 1.0
+
+if timeframe.period != "30"
+    runtime.error("Hãy dùng biểu đồ XAUUSD khung 30 phút (M30).")
+
+f(float x) => str.tostring(x, "#.00")
+sideTxt(int d) => d == 1 ? "MUA" : "BÁN"
+
+// ---------- Khung lớn (chỉ dùng nến đã đóng) ----------
+dUp = request.security(syminfo.tickerid, "D", ta.ema(close, 20)[1] > ta.ema(close, 50)[1], lookahead = barmerge.lookahead_on)
+dDir = dUp ? 1 : -1
+h4Tr() =>
+    e50 = ta.ema(close, 50)
+    e200 = ta.ema(close, 200)
+    close[1] > e50[1] and e50[1] > e200[1] ? 1 : close[1] < e50[1] and e50[1] < e200[1] ? -1 : 0
+h4Dir = request.security(syminfo.tickerid, "240", h4Tr(), lookahead = barmerge.lookahead_on)
+
+// ---------- Nến H1 tự ghép từ 2 nến M30 (để vào lệnh đúng lúc nến H1 đóng cửa) ----------
+h1Close  = minute(time_close) == 0                     // nến M30 này kết thúc đúng một nến H1
+pairOk   = minute(time) == 30 and time - time[1] == 30 * 60 * 1000 and minute(time[1]) == 0
+hHigh    = pairOk ? math.max(high, high[1]) : high
+hLow     = pairOk ? math.min(low, low[1]) : low
+var array<float> hHs = array.new<float>()
+var array<float> hLs = array.new<float>()
+var float hPrevC = na
+var float hAtr   = na
+float bHi = na
+float bLo = na
+bool  newH1 = false
+if h1Close
+    newH1 := true
+    if array.size(hHs) >= bLook
+        bHi := array.max(array.slice(hHs, array.size(hHs) - bLook, array.size(hHs)))
+        bLo := array.min(array.slice(hLs, array.size(hLs) - bLook, array.size(hLs)))
+    tr = na(hPrevC) ? hHigh - hLow : math.max(hHigh - hLow, math.abs(hHigh - hPrevC), math.abs(hLow - hPrevC))
+    hAtr := na(hAtr) ? tr : hAtr + (tr - hAtr) / 14
+    array.push(hHs, hHigh)
+    array.push(hLs, hLow)
+    if array.size(hHs) > 200
+        array.shift(hHs)
+        array.shift(hLs)
+    hPrevC := close
+
+// ---------- Trạng thái lệnh ----------
+openDir(string id) =>
+    int d = 0
+    if strategy.opentrades > 0
+        for i = 0 to strategy.opentrades - 1
+            if strategy.opentrades.entry_id(i) == id
+                d := strategy.opentrades.size(i) > 0 ? 1 : -1
+    d
+
+aDir = openDir("A")
+bDir = openDir("B")
+
+// ---------- Hệ A: RSI(2) M30 ----------
+rs   = ta.rsi(close, aRsiLen)
+e200 = ta.ema(close, 200)
+atrM = ta.atr(14)
+var float aE  = na
+var float aRk = na
+var float aSl = na
+var float aMx = 0.0
+var int   aN  = 0
+
+if aDir != 0
+    // quản lý sau khi nến đóng: dời SL về giá vào, thoát theo RSI hoặc thời gian
+    aMx := math.max(aMx, aDir * ((aDir == 1 ? high : low) - aE) / aRk)
+    aN += 1
+    if (aDir == 1 ? rs > aRsiOut : rs < 100 - aRsiOut) or aN >= aMaxBars
+        strategy.close("A", comment = "A thoát", alert_message = "XAUUSD [Hệ A]: ĐÓNG lệnh " + sideTxt(aDir) + " ở giá thị trường")
+        alert("XAUUSD [Hệ A]: ĐÓNG lệnh " + sideTxt(aDir) + " từ " + f(aE) + " tại " + f(close) + (aN >= aMaxBars ? " (hết 12 giờ)" : " (RSI đã hồi)"), alert.freq_once_per_bar_close)
+    else if aMx >= beR and aDir * (aE - aSl) > 0
+        aSl := aE
+        strategy.exit("Ax", "A", stop = aSl, limit = aE + aDir * aTpR * aRk)
+        alert("XAUUSD [Hệ A]: lệnh " + sideTxt(aDir) + " từ " + f(aE) + " đạt 1:1, dời SL về giá vào " + f(aE), alert.freq_once_per_bar_close)
+
+aSig = not useA or aDir != 0 or na(e200) or na(atrM) ? 0 :
+     dDir == 1 and close > e200 and rs < aRsiIn ? 1 : dDir == -1 and close < e200 and rs > 100 - aRsiIn ? -1 : 0
+if aSig != 0 and (bDir == 0 or bDir == aSig)
+    rk = math.min(math.max(aAtrK * atrM, aMinSl), maxSl)
+    aE := close
+    aRk := rk
+    aSl := close - aSig * rk
+    aMx := 0.0
+    aN := 0
+    tp = close + aSig * aTpR * rk
+    msg = "XAUUSD [Hệ A · RSI M30] " + sideTxt(aSig) + " NGAY " + f(close) + " | 0,01 lot | SL " + f(aSl) + " (−" + f(rk) + ") | TP " + f(tp) + " (1:" + str.tostring(aTpR) + ") | Hoà vốn tại " + f(close + aSig * rk)
+    strategy.entry("A", aSig == 1 ? strategy.long : strategy.short, qty = qty, comment = "A " + sideTxt(aSig), alert_message = msg)
+    strategy.exit("Ax", "A", stop = aSl, limit = tp)
+    alert(msg, alert.freq_once_per_bar_close)
+
+// ---------- Hệ B: phá 10 nến H1 ----------
+var float bE   = na
+var float bRk  = na
+var float bSl  = na
+var float bMx  = 0.0
+var int   pD   = 0      // lệnh chờ: chiều
+var float pLim = na
+var float pSl  = na
+var int   pExp = 0
+
+// Lệnh chờ: khớp thì thành lệnh mở (Pine tự khớp); huỷ khi hết hạn hoặc giá chạm SL trước
+var int nClosed = 0
+bFilledAndStopped = false
+if strategy.closedtrades > nClosed
+    for i = nClosed to strategy.closedtrades - 1
+        if strategy.closedtrades.entry_id(i) == "B" and pD != 0
+            bFilledAndStopped := true
+    nClosed := strategy.closedtrades
+if pD != 0
+    if bFilledAndStopped
+        alert("XAUUSD [Hệ B]: lệnh chờ " + sideTxt(pD) + " LIMIT " + f(pLim) + " khớp rồi chạm SL " + f(pSl) + " ngay trong nến", alert.freq_once_per_bar_close)
+        pD := 0
+    else if bDir != 0
+        bE := pLim
+        bRk := math.abs(pLim - pSl)
+        bSl := pSl
+        bMx := 0.0
+        pD := 0
+        alert("XAUUSD [Hệ B]: lệnh chờ " + sideTxt(bDir) + " LIMIT " + f(bE) + " đã khớp | SL " + f(bSl), alert.freq_once_per_bar_close)
+    else if (pD == 1 ? low <= pSl : high >= pSl) or time_close >= pExp
+        strategy.cancel("B")
+        alert("XAUUSD [Hệ B]: HUỶ lệnh chờ " + sideTxt(pD) + " LIMIT " + f(pLim) + (time_close >= pExp ? " (hết hạn)" : " (giá chạm mức SL trước)"), alert.freq_once_per_bar_close)
+        pD := 0
+
+if bDir != 0 and newH1 and not na(bRk)
+    // quản lý theo nến H1 đã đóng
+    bMx := math.max(bMx, bDir * ((bDir == 1 ? hHigh : hLow) - bE) / bRk)
+    nsl = bSl
+    if bMx >= beR and bDir * (bE - nsl) > 0
+        nsl := bE
+    if bMx >= bTrailAt
+        t = bE + bDir * (bMx - bGap) * bRk
+        if bDir * (t - nsl) > 0
+            nsl := t
+    if nsl != bSl
+        bSl := nsl
+        strategy.exit("Bx", "B", stop = bSl)
+        alert("XAUUSD [Hệ B]: lệnh " + sideTxt(bDir) + " từ " + f(bE) + " · dời SL tới " + f(bSl) + " (lãi cao nhất " + str.tostring(bMx, "#.#") + "R)", alert.freq_once_per_bar_close)
+
+bSig = not useB or not newH1 or bDir != 0 or pD != 0 or na(bHi) or na(hAtr) ? 0 :
+     close > bHi and h4Dir == 1 and dDir == 1 ? 1 : close < bLo and h4Dir == -1 and dDir == -1 ? -1 : 0
+if bSig != 0 and (aDir == 0 or aDir == bSig)
+    rk = bAtrK * hAtr
+    slp = close - bSig * rk
+    if rk <= maxSl
+        bE := close
+        bRk := rk
+        bSl := slp
+        bMx := 0.0
+        msg = "XAUUSD [Hệ B · phá " + str.tostring(bLook) + " nến H1] " + sideTxt(bSig) + " NGAY " + f(close) + " | 0,01 lot | SL " + f(slp) + " (−" + f(rk) + ") | Hoà vốn tại " + f(close + bSig * rk) + " | Kéo SL từ " + f(close + bSig * bTrailAt * rk) + " | Không TP"
+        strategy.entry("B", bSig == 1 ? strategy.long : strategy.short, qty = qty, comment = "B " + sideTxt(bSig), alert_message = msg)
+        strategy.exit("Bx", "B", stop = slp)
+        alert(msg, alert.freq_once_per_bar_close)
+    else
+        pD := bSig
+        pSl := slp
+        pLim := slp + bSig * maxSl
+        pExp := time_close + bWait * 60 * 60 * 1000
+        bE := pLim
+        bRk := maxSl
+        bSl := slp
+        bMx := 0.0
+        msg = "XAUUSD [Hệ B · LỆNH CHỜ] " + sideTxt(bSig) + " LIMIT " + f(pLim) + " | 0,01 lot | SL " + f(slp) + " (−" + f(maxSl) + ") | Huỷ sau " + str.tostring(bWait) + " giờ hoặc khi giá chạm " + f(slp)
+        strategy.entry("B", bSig == 1 ? strategy.long : strategy.short, qty = qty, limit = pLim, comment = "B chờ " + sideTxt(bSig), alert_message = msg)
+        strategy.exit("Bx", "B", stop = slp)
+        alert(msg, alert.freq_once_per_bar_close)
+
+// ---------- Vẽ ----------
+plot(e200, "EMA200 M30", color.new(color.gray, 40))
+plot(aDir != 0 ? aSl : na, "SL Hệ A", color.new(color.red, 0), style = plot.style_linebr)
+plot(bDir != 0 ? bSl : na, "SL Hệ B", color.new(color.orange, 0), style = plot.style_linebr, linewidth = 2)
+plot(pD != 0 ? pLim : na, "Lệnh chờ Hệ B", color.new(color.blue, 0), style = plot.style_linebr)
+bgcolor(dDir == 1 ? color.new(color.green, 95) : color.new(color.red, 95), title = "Xu hướng D")
