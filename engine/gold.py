@@ -345,12 +345,14 @@ BO_MAX_POS = 3                # M5 2021–2026: +56R/+118R so với +48R/+100R k
 # Tối đa 3 tín hiệu M30 cùng lúc (từ 03/12/2026, trước là 2; code bot 2021–2026 cùng Hệ 2: +333R, sụt 13,7R so với +316R, 12,7R); lệnh 2 kéo SL từ 1:5.
 # Kiểm định M5 2021–2026 chạy cùng Hệ 2 (TK 1.000$, 0,01 lot): 8,7 tín hiệu/tháng, +306R, hệ số 2,24, sụt lớn nhất 13,7R
 # (Hệ 2 một mình: 5,6/tháng, +193R, 2,19, 9,2R). Lãi tập trung nhiều vào năm 2025.
+# Từ 03/12/2026 Hệ 3 vào cả khi H4 đi ngang (vẫn cần H1 cùng chiều và D đủ mạnh): M5 2021–2026 cùng Hệ 2: +350R, sụt 535$
+# so với +324R, 560$; thêm khoảng 0,3 tín hiệu/tháng.
 M30_LOOK, M30_MAX_POS, M30_TRAIL_START, M30_D_MIN = 80, 3, 5.0, 1.0
 BOOKS = {
     "bo": {"tf": pd.Timedelta(hours=1), "tfn": "H1", "look": BO_LOOK, "max_pos": BO_MAX_POS, "trail": BO_TRAIL_START,
-           "pfx": "BO", "tag": "Hệ 2", "h1f": False, "dmin": None, "shift": pd.Timedelta(0)},
+           "pfx": "BO", "tag": "Hệ 2", "h1f": False, "flat_h4": False, "dmin": None, "shift": pd.Timedelta(0)},
     "m30": {"tf": pd.Timedelta(minutes=30), "tfn": "M30", "look": M30_LOOK, "max_pos": M30_MAX_POS, "trail": M30_TRAIL_START,
-            "pfx": "M3", "tag": "Hệ 3 · M30", "h1f": True, "dmin": M30_D_MIN, "shift": pd.Timedelta(minutes=29)},
+            "pfx": "M3", "tag": "Hệ 3 · M30", "h1f": True, "flat_h4": True, "dmin": M30_D_MIN, "shift": pd.Timedelta(minutes=29)},
 }
 
 
@@ -387,8 +389,10 @@ def bo_setups(fr, h4tr_fr, C=None, h1=None):
     dhi = fr["high"].rolling(C["look"]).max().shift(1)
     dlo = fr["low"].rolling(C["look"]).min().shift(1)
     dtr, dgap = bo_dtrend(h1, idx, gap=True)
-    up = (fr["close"] > dhi).to_numpy() & (np.asarray(h4tr_fr) == "Tăng") & (dtr == 1)
-    dn = (fr["close"] < dlo).to_numpy() & (np.asarray(h4tr_fr) == "Giảm") & (dtr == -1)
+    t4 = np.asarray(h4tr_fr)
+    flat = (t4 == "Đi ngang") if C.get("flat_h4") else np.zeros(len(t4), bool)  # Hệ 3: H4 đi ngang vẫn vào theo D + H1
+    up = (fr["close"] > dhi).to_numpy() & ((t4 == "Tăng") | flat) & (dtr == 1)
+    dn = (fr["close"] < dlo).to_numpy() & ((t4 == "Giảm") | flat) & (dtr == -1)
     if C["h1f"]:
         t1 = bo_h1trend(h1, idx)
         up, dn = up & (t1 == 1), dn & (t1 == -1)
@@ -541,19 +545,20 @@ def bo_build(h1, h4tr_all, now, cancelled=None, C=None, h1_ref=None):
             status += (" Có thể nhồi thêm 1 tín hiệu cùng chiều nếu SL mới không vượt qua giá vào tín hiệu đầu." if all(o["be_hit"] for o in opens)
                        else " Tín hiệu nhồi chỉ vào khi mọi tín hiệu đang giữ đã dời SL về giá vào.")
     elif not pending:
-        want = 1 if t4 == "Tăng" else -1 if t4 == "Giảm" else 0
+        want = 1 if t4 == "Tăng" else -1 if t4 == "Giảm" else (dnow if C.get("flat_h4") else 0)
+        lab = t4.lower() if t4 != "Đi ngang" or not want else f"đi ngang, D {'tăng' if want == 1 else 'giảm'}"  # Hệ 3: H4 ngang thì theo D
         h1now = int(bo_h1trend(href, h1.index + C["shift"])[i_h]) if C["h1f"] else want
-        if want and dnow != want:
+        if want and dnow != want:  # chỉ xảy ra khi H4 có xu hướng
             status = f"H4 {t4.lower()} nhưng khung D {'tăng' if dnow == 1 else 'giảm'} (EMA20/EMA50): đứng ngoài, chờ 2 khung cùng chiều."
         elif want and C["dmin"] is not None and not (want * gnow >= C["dmin"]):
-            status = (f"H4 và D cùng {t4.lower()} nhưng xu hướng D chưa đủ mạnh (EMA20 cách EMA50 {abs(gnow):.1f} ATR ngày, "
+            status = (f"H4 {lab}, xu hướng D {'tăng' if want == 1 else 'giảm'} nhưng chưa đủ mạnh (EMA20 cách EMA50 {abs(gnow):.1f} ATR ngày, "
                       f"cần ≥ {C['dmin']:g}): đứng ngoài.")
         elif want and h1now != want:
-            status = f"H4 và D {t4.lower()} nhưng H1 đang ngược chiều (EMA20/EMA50 H1): chờ H1 cùng chiều."
-        elif t4 == "Tăng":
-            status = f"H4 tăng: chờ nến {tfn} đóng cửa trên đỉnh {look} nến {r2(h1['high'].iloc[i_h - look + 1:i_h + 1].max())} để MUA."
-        elif t4 == "Giảm":
-            status = f"H4 giảm: chờ nến {tfn} đóng cửa dưới đáy {look} nến {r2(h1['low'].iloc[i_h - look + 1:i_h + 1].min())} để BÁN."
+            status = f"H4 {lab}, D cùng chiều nhưng H1 đang ngược chiều (EMA20/EMA50 H1): chờ H1 cùng chiều."
+        elif want == 1:
+            status = f"H4 {lab}: chờ nến {tfn} đóng cửa trên đỉnh {look} nến {r2(h1['high'].iloc[i_h - look + 1:i_h + 1].max())} để MUA."
+        elif want == -1:
+            status = f"H4 {lab}: chờ nến {tfn} đóng cửa dưới đáy {look} nến {r2(h1['low'].iloc[i_h - look + 1:i_h + 1].min())} để BÁN."
         else:
             status = "H4 đi ngang: đứng ngoài."
     recent_drop = [{**_bo_pend_out(p), "why": p["why"], "t_end": iso(p["t_end"])} for p in dropped[-3:]]
