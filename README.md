@@ -58,6 +58,8 @@ báo vào lệnh, 1:1, dừng lỗ, chốt lời qua app/email TradingView (webh
 
 Tự vào lệnh trên MetaTrader 5: `mt5/NhipVang_EA.mq5` là EA chạy đúng Hệ 2 + Hệ 3 (vào lệnh, SL, TP, hoà vốn, kéo SL, lệnh chờ 3 giờ). Hướng dẫn cài: `mt5/HUONG-DAN.md`.
 
+Kiểm tra hằng tháng: workflow "Kiểm tra bot hằng tháng" (`engine/recheck.py`) chạy 9h sáng ngày 1 mỗi tháng, backtest lại Hệ 2 + Hệ 3 với dữ liệu mới và 13 biến thể thông số lân cận, gửi báo cáo qua ntfy. Không tự đổi thông số; chỉ gợi ý khi một biến thể tốt hơn rõ ở cả 12 tháng và từ 2021 mà sụt vốn không tăng.
+
 Nhận tín hiệu qua Telegram (tuỳ chọn): tạo bot với @BotFather, nhắn cho bot một tin, lấy chat id, rồi thêm hai
 secret `TELEGRAM_BOT_TOKEN` và `TELEGRAM_CHAT_ID` trong Settings → Secrets and variables → Actions.
 
