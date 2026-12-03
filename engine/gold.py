@@ -342,10 +342,10 @@ BO_MAX_POS = 3                # M5 2021–2026: +56R/+118R so với +48R/+100R k
 # ---------- Hệ 3 (từ 02/12/2026): phá đỉnh/đáy 80 nến M30, chạy song song và độc lập với Hệ 2 ----------
 # Cùng cách vào/thoát như Hệ 2 (SL 2,5 ATR M30, trần 25 giá, lệnh chờ 3 giờ, 2 lệnh: lệnh 1 chốt 1:2,5, lệnh 2 kéo SL),
 # thêm điều kiện: H1 cùng chiều (EMA20 H1 so với EMA50 H1) và xu hướng D đủ mạnh (EMA20 D cách EMA50 D ≥ 1 ATR ngày).
-# Tối đa 2 tín hiệu M30 cùng lúc; lệnh 2 kéo SL từ 1:5.
+# Tối đa 3 tín hiệu M30 cùng lúc (từ 03/12/2026, trước là 2; code bot 2021–2026 cùng Hệ 2: +333R, sụt 13,7R so với +316R, 12,7R); lệnh 2 kéo SL từ 1:5.
 # Kiểm định M5 2021–2026 chạy cùng Hệ 2 (TK 1.000$, 0,01 lot): 8,7 tín hiệu/tháng, +306R, hệ số 2,24, sụt lớn nhất 13,7R
 # (Hệ 2 một mình: 5,6/tháng, +193R, 2,19, 9,2R). Lãi tập trung nhiều vào năm 2025.
-M30_LOOK, M30_MAX_POS, M30_TRAIL_START, M30_D_MIN = 80, 2, 5.0, 1.0
+M30_LOOK, M30_MAX_POS, M30_TRAIL_START, M30_D_MIN = 80, 3, 5.0, 1.0
 BOOKS = {
     "bo": {"tf": pd.Timedelta(hours=1), "tfn": "H1", "look": BO_LOOK, "max_pos": BO_MAX_POS, "trail": BO_TRAIL_START,
            "pfx": "BO", "tag": "Hệ 2", "h1f": False, "dmin": None, "shift": pd.Timedelta(0)},
