@@ -1,20 +1,20 @@
 """Tạm thời: tải nến giờ Dukascopy (chỉ số, dầu) 2021–2026, lưu làm artifact."""
-import lzma, struct, urllib.request, time, os
+import lzma, struct, sys, urllib.request, time, os
 from concurrent.futures import ThreadPoolExecutor
 import pandas as pd
 
-SYMS = ["USA500IDXUSD", "USATECHIDXUSD", "LIGHTCMDUSD", "DEUIDXEUR", "XAUUSD"]
+SYMS = ["USA500IDXUSD", "USATECHIDXUSD", "LIGHTCMDUSD", "DEUIDXEUR"]
 os.makedirs("out", exist_ok=True)
 
 def get(url):
-    for k in range(5):
+    for k in range(10):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as r:
                 return r.read()
         except Exception as e:
             if getattr(e, "code", None) == 404:
                 return b""
-            time.sleep(1 + k)
+            time.sleep(3 + 3 * k)
     return None
 
 def month(a):
@@ -29,9 +29,13 @@ def month(a):
 for sym in SYMS:
     t0 = time.time()
     jobs = [(sym, y, m) for y in range(2021, 2027) for m in range(1, 13) if (y, m) <= (2026, 12)]
-    with ThreadPoolExecutor(12) as ex:
+    with ThreadPoolExecutor(3) as ex:
         rows = [r for part in ex.map(month, jobs) for r in part]
     df = pd.DataFrame(rows, columns=["t", "open", "close", "low", "high", "volume"]).set_index("t").sort_index()
     df = df[df.volume > 0]
     df.to_pickle(f"out/{sym}.pkl")
+    import base64, gzip
+    blob = base64.b64encode(gzip.compress(df.round(0).astype("int64").to_csv().encode())).decode()
+    for q in range(0, len(blob), 4000):
+        print(f"DATA {sym} {q // 4000:05d} {blob[q:q + 4000]}")
     print(sym, len(df), df.index[:1].tolist(), df.index[-1:].tolist(), df.close.iloc[-1], f"{time.time()-t0:.0f}s", flush=True)
