@@ -29,7 +29,9 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
+import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -80,7 +82,15 @@ def yahoo(interval, rng):
     q = r["indicators"]["quote"][0]
     df = pd.DataFrame({k: q[k] for k in ("open", "high", "low", "close", "volume")},
                       index=pd.to_datetime(r["timestamp"], unit="s", utc=True))
-    return df.dropna(subset=["open", "high", "low", "close"]).astype(float)
+    df = df.dropna(subset=["open", "high", "low", "close"]).astype(float)
+    # Yahoo trả giá COMEX trễ khoảng 10 phút và thêm một nến "hiện tại" lệch mốc (vd. 08:21) ở cuối: bỏ nến đó,
+    # và nhớ thời điểm dữ liệu thật sự tới đâu để không coi nến chưa đủ dữ liệu là đã đóng.
+    step = pd.Timedelta(interval.replace("m", "min"))
+    if len(df) and df.index[-1] != df.index[-1].floor(step):
+        df = df.iloc[:-1]
+    t = r["meta"].get("regularMarketTime")
+    df.attrs["data_time"] = pd.Timestamp(t, unit="s", tz="UTC") if t else None
+    return df
 
 
 def binance(interval, n):
@@ -138,14 +148,17 @@ def fetch_real():
         except Exception as e:
             print(f"OANDA lỗi: {e}, dùng nguồn dự phòng", file=sys.stderr)
     spot, spot_src = spot_price()
+    data_time = None
     try:
         h1, m15, src = yahoo("1h", "730d"), yahoo("15m", "60d"), "COMEX GC=F (Yahoo), dời theo giá giao ngay"
+        ts = [x for x in (h1.attrs.get("data_time"), m15.attrs.get("data_time")) if x is not None]
+        data_time = min(ts).isoformat() if ts else None
     except Exception as e:
         print(f"Yahoo lỗi: {e}, dùng PAXG", file=sys.stderr)
         h1, m15, src = binance("1h", 9000), binance("15m", 6000), "PAXG/USDT (Binance)"
     h1, _ = shift_to_spot(clean(h1), spot)
     m15, basis = shift_to_spot(clean(m15), spot)
-    return h1, m15, {"source": src, "spot_source": spot_src, "spot": spot, "basis": round(float(basis), 2)}
+    return h1, m15, {"source": src, "spot_source": spot_src, "spot": spot, "basis": round(float(basis), 2), "data_time": data_time}
 
 
 def demo():
@@ -442,7 +455,7 @@ def bo_backtest(h1, side, risk, cap, start=500, cancelled=None, i_closed=None, C
         opens.append({"d": d, "side": "MUA" if d == 1 else "BÁN", "entry": e, "risk": rk, "sl": e - d * rk, "sl0": e - d * rk,
                       "be": e + d * BE_R * rk, "trail": e + d * trail_start * rk, "tp1": e + d * BO_TP1_R * rk,
                       "tp": e + d * BO_TP_R * rk if BO_TP_R else None, "tpr": BO_TP_R, "t_in": t[i], "t_sig": t_sig, "kind": kind,
-                      "mx": 0.0, "t1": False, "half": False})
+                      "mx": 0.0, "t1": False, "half": False, "i_in": i})
 
     for i in range(start, len(h1)):
         if pend and t[i] >= pend["t_exp"]:  # hết hạn theo giờ: nến mở từ lúc hết hạn không được khớp
@@ -470,7 +483,10 @@ def bo_backtest(h1, side, risk, cap, start=500, cancelled=None, i_closed=None, C
         keep = []
         for pos in opens:
             d = pos["d"]
-            fav = d * ((hi[i] if d == 1 else lo[i]) - pos["entry"]) / pos["risk"]
+            # nến vừa khớp lệnh chờ: đỉnh (MUA) / đáy (BÁN) của nến có thể đã xảy ra TRƯỚC lúc khớp, nên chỉ tính
+            # lãi tới giá đóng cửa; không thì bot báo "đã chạy 1:1, dời SL" / "lệnh 1 chốt" khi giá chưa hề tới.
+            px = cl[i] if pos["i_in"] == i else (hi[i] if d == 1 else lo[i])
+            fav = d * (px - pos["entry"]) / pos["risk"]
             if (lo[i] <= pos["sl"]) if d == 1 else (hi[i] >= pos["sl"]):
                 r = d * (pos["sl"] - pos["entry"]) / pos["risk"]
                 trades.append(_bo_close(pos, t[i], pos["sl"], r, "Dừng lỗ" if r < 0 else "Hoà vốn" if r == 0 else "Chạm SL đã kéo theo lãi"))
@@ -628,8 +644,21 @@ def last_closed(df, period, now):
     return len(df) - 1 if now - df.index[-1] >= period else len(df) - 2
 
 
+DATA_LAG_MAX = pd.Timedelta(minutes=15)
+
+
+def data_now(meta, now):
+    """Thời điểm dữ liệu đã có đủ tới đâu. Yahoo trễ ~10 phút: lúc 09:01 nến H1 08:00 mới có dữ liệu tới ~08:51,
+    nếu coi là đã đóng thì tín hiệu tính trên nến thiếu 10 phút cuối (báo rồi lại mất). Khi thị trường nghỉ
+    (giá không cập nhật quá 15 phút) thì dùng đồng hồ trừ 15 phút để nến cuối phiên vẫn được đóng."""
+    t = meta.get("data_time")
+    if not t:
+        return now
+    return max(min(now, pd.Timestamp(t)), now - DATA_LAG_MAX)
+
+
 def build(h1_raw, m15_raw, meta, cancelled=None):
-    now = pd.Timestamp.now(tz="UTC")
+    now = data_now(meta, pd.Timestamp.now(tz="UTC"))
     H1, H4, M15 = pd.Timedelta(hours=1), pd.Timedelta(hours=4), pd.Timedelta(minutes=15)
     m15 = add_ind(m15_raw)
     h1 = add_ind(h1_raw)
@@ -803,6 +832,19 @@ def telegram(data, prev):
             if bo_open.get("trailing") and step >= 1 and f"{oid}-lock{step}" not in sent:
                 msgs.append((f"{oid}-lock{step}", f"💰 [{TG}] XAUUSD {bo_open['side']} {bo_open['entry']}: KÉO SL LỆNH 2 LÊN {bo_open['sl_now']}\n"
                              f"SL mới đã khoá lãi khoảng +{locked:.1f}R ({abs(bo_open['sl_now'] - bo_open['entry']):.1f} giá). " + (f"Chốt hẳn ở {bo_open['tp']}." if bo_open.get("tp") else "Không đặt TP, tiếp tục kéo SL.")))
+        # tín hiệu đã báo vào lệnh nhưng lượt này không còn (nguồn giá sửa lại nến, vd. Yahoo đổi hợp đồng tương lai):
+        # báo một lần để người dùng biết bot sẽ không báo dời SL / đóng lệnh cho tín hiệu đó nữa.
+        live = {o["id"] for o in bo_opens} | {
+            f"{C['pfx']}-{t['side']}-{int(datetime.fromisoformat(t['t_in']).replace(tzinfo=VN_TZ).timestamp())}"
+            for t in b.get("trades", [])}
+        for k in sorted(sent):
+            m = re.fullmatch(rf"{C['pfx']}-(MUA|BÁN)-(\d+)", k)
+            if not m or k in live or f"{k}-gone" in sent or time.time() - int(m.group(2)) > 3 * 86400:
+                continue
+            t_vn = datetime.fromtimestamp(int(m.group(2)), VN_TZ)
+            msgs.append((f"{k}-gone", f"⚠️ [{TG}] Tín hiệu {m.group(1)} XAUUSD (nến {t_vn:%H:%M %d/%m}) đã báo trước đó nay không còn trong "
+                                      f"dữ liệu mới (nguồn giá sửa lại nến). Bot sẽ không báo dời SL / đóng lệnh cho tín hiệu này nữa: "
+                                      f"nếu đã vào lệnh, hãy tự giữ theo SL/TP đã đặt."))
         pb = (prev or {}).get(bkey) or {}
         prev_in = {o["t_in"] for o in (pb.get("opens") or ([pb["open"]] if pb.get("open") else []))}
         for t in b.get("trades", [])[:4]:

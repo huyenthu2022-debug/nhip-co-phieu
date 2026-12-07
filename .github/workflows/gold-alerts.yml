@@ -36,8 +36,9 @@ jobs:
           end=$((SECONDS + 330*60))
           while [ $SECONDS -lt $end ]; do
             dow=$(date -u +%u); hr=$(date -u +%H)
-            # thị trường vàng nghỉ từ tối thứ 6 (21h UTC) đến tối Chủ nhật (22h UTC)
-            if ! { [ "$dow" = 6 ] || { [ "$dow" = 5 ] && [ "$hr" -ge 21 ]; } || { [ "$dow" = 7 ] && [ "$hr" -lt 22 ]; }; }; then
+            # thị trường vàng nghỉ từ tối thứ 6 (21h UTC mùa hè, 22h UTC mùa đông) đến tối Chủ nhật (22h UTC).
+            # Chạy tới 23h UTC thứ 6 để nến cuối tuần (đóng 21h/22h, dữ liệu Yahoo trễ ~10 phút) vẫn được tính và báo.
+            if ! { [ "$dow" = 6 ] || { [ "$dow" = 5 ] && [ "$hr" -ge 23 ]; } || { [ "$dow" = 7 ] && [ "$hr" -lt 22 ]; }; }; then
               before=$(sha1sum web/data/gold.json 2>/dev/null | cut -c1-40)
               python engine/gold.py || echo "gold.py lỗi, thử lại lượt sau"
               after=$(sha1sum web/data/gold.json 2>/dev/null | cut -c1-40)
