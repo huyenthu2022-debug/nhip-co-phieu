@@ -39,12 +39,6 @@ cUp       = input.color(color.new(#089981, 0), "Màu chốt lời")
 cDn       = input.color(color.new(#F23645, 0), "Màu dừng lỗ")
 
 // ---------- Khung lớn: lấy giá trị của nến ĐÃ ĐÓNG (không vẽ lại) ----------
-trend4() =>
-    e50 = ta.ema(close, 50)
-    e200 = ta.ema(close, 200)
-    v = close > e50 and e50 > e200 ? 1 : close < e50 and e50 < e200 ? -1 : 0
-    v[1]
-
 zone1() =>
     e20 = ta.ema(close, 20)
     e50 = ta.ema(close, 50)
@@ -54,7 +48,47 @@ zone1() =>
     v = e20 > e50 and close > e50 and touchDn and r < 70 ? 1 : e20 < e50 and close < e50 and touchUp and r > 30 ? -1 : 0
     v[1]
 
-h4 = request.security(syminfo.tickerid, "240", trend4(), lookahead = barmerge.lookahead_on)
+// Nến H4 và D gộp theo giờ UTC từ nến H1, giống bot Python (H4 mở lúc 0h, 4h, 8h... UTC; D mở lúc 0h UTC).
+// Nến H4/D sẵn có của TradingView với vàng mở theo phiên 17h New York, lệch 1–2 giờ nên xu hướng có lúc khác bot.
+// Giá trị trả về ở nến H1 mở lúc T chỉ dùng các nến H4/D đã đóng trước T (không nhìn trước).
+utcHtf() =>
+    var float c4 = na
+    var float e50 = na
+    var float e200 = na
+    var int   t4 = 0
+    var float dHi = na
+    var float dLo = na
+    var float dCl = na
+    var float dPrev = na
+    var float d20 = na
+    var float d50 = na
+    var float dAtr = na
+    var int   dTr = 0
+    var float dG = na
+    k4 = math.floor(time / 14400000)
+    kD = math.floor(time / 86400000)
+    if bar_index > 0 and k4 != k4[1]
+        e50 := na(e50) ? c4 : e50 + (c4 - e50) * 2.0 / 51.0
+        e200 := na(e200) ? c4 : e200 + (c4 - e200) * 2.0 / 201.0
+        t4 := c4 > e50 and e50 > e200 ? 1 : c4 < e50 and e50 < e200 ? -1 : 0
+    if bar_index > 0 and kD != kD[1]
+        tr = na(dPrev) ? dHi - dLo : math.max(dHi - dLo, math.abs(dHi - dPrev), math.abs(dLo - dPrev))
+        dAtr := na(dAtr) ? tr : dAtr + (tr - dAtr) / 14.0
+        d20 := na(d20) ? dCl : d20 + (dCl - d20) * 2.0 / 21.0
+        d50 := na(d50) ? dCl : d50 + (dCl - d50) * 2.0 / 51.0
+        dTr := d20 > d50 ? 1 : -1
+        dG := dAtr > 0 ? (d20 - d50) / dAtr : na
+        dPrev := dCl
+        dHi := high
+        dLo := low
+    else
+        dHi := na(dHi) ? high : math.max(dHi, high)
+        dLo := na(dLo) ? low : math.min(dLo, low)
+    dCl := close
+    c4 := close
+    [t4, dTr, dG]
+
+[h4, dTrU, dGapU] = request.security(syminfo.tickerid, "60", utcHtf(), lookahead = barmerge.lookahead_on)
 h1 = request.security(syminfo.tickerid, "60", zone1(), lookahead = barmerge.lookahead_on)
 
 // ---------- M15: quét thanh khoản ----------
@@ -359,10 +393,15 @@ boBars() =>
 newH1 = hT != hT[1]
 // Lọc khung D: EMA20 D so với EMA50 D của ngày đã đóng
 boD = input.bool(true, "Hệ 2: lọc xu hướng khung D (EMA20/EMA50)")
-dUp = request.security(syminfo.tickerid, "D", ta.ema(close, 20)[1] > ta.ema(close, 50)[1], lookahead = barmerge.lookahead_on)
+// (dùng nến D gộp theo giờ UTC ở trên)
 // Hệ 3: H1 cùng chiều (EMA20 H1 so với EMA50 H1 của nến H1 đã đóng) và D đủ mạnh (EMA20 − EMA50 của D ≥ 1 ATR ngày)
 h1Up = request.security(syminfo.tickerid, "60", ta.ema(close, 20)[1] > ta.ema(close, 50)[1], lookahead = barmerge.lookahead_on)
-dGap = request.security(syminfo.tickerid, "D", ((ta.ema(close, 20) - ta.ema(close, 50)) / ta.atr(14))[1], lookahead = barmerge.lookahead_on)
+// Bot Python xét H4 / D / H1 tại lúc MỞ nến tín hiệu (Hệ 3: mở + 29 phút), không gồm nến khung lớn vừa đóng cùng lúc
+// với nến tín hiệu. Nến biểu đồ trước (thuộc nến tín hiệu) cho đúng thời điểm đó.
+sigH4  = h4[1]
+dUp    = dTrU[1] == 1
+dGap   = dGapU[1]
+sigH1Up = h1Up[1]
 boCap(float px) => math.min(boMaxSl * px / 3600, boHard)
 
 // Tối đa 3 tín hiệu Hệ 2 cùng lúc: tín hiệu mới chỉ vào khi mọi tín hiệu đang giữ đã dời SL về giá vào (rủi ro mở ≤ 1R)
@@ -478,7 +517,9 @@ if array.size(bps) > 0
         q = array.get(bps, bk)
         float bExit = na
         string bWhy = ""
-        bFav = q.d * ((q.d == 1 ? high : low) - q.e) / q.risk
+        // nến vừa khớp lệnh chờ: đỉnh/đáy của nến có thể xảy ra TRƯỚC lúc khớp, nên chỉ tính lãi tới giá đóng cửa
+        justFilled = bOpened and bk == array.size(bps) - 1
+        bFav = q.d * ((justFilled ? close : q.d == 1 ? high : low) - q.e) / q.risk
         if q.d == 1 ? low <= q.sl : high >= q.sl
             rS = q.d * (q.sl - q.e) / q.risk
             bExit := q.half ? 0.5 * boTp1R + 0.5 * rS : rS
@@ -531,7 +572,7 @@ if array.size(bps) > 0
 // 3) Tín hiệu mới khi nến H1 vừa đóng
 if useBo and newH1 and not na(hHi) and pD == 0 and array.size(bps) < boMaxPos and boAllBe()
     // Hệ 3: H4 đi ngang vẫn vào nếu D đủ mạnh và H1 cùng chiều (từ 03/12/2026)
-    bDir = hC > hHi and (h4 == 1 or (isM30 and h4 == 0)) and (not boD or dUp) and (not isM30 or (h1Up and dGap >= 1.0)) ? 1 : hC < hLo and (h4 == -1 or (isM30 and h4 == 0)) and (not boD or not dUp) and (not isM30 or (not h1Up and dGap <= -1.0)) ? -1 : 0
+    bDir = hC > hHi and (sigH4 == 1 or (isM30 and sigH4 == 0)) and (not boD or dUp) and (not isM30 or (sigH1Up and dGap >= 1.0)) ? 1 : hC < hLo and (sigH4 == -1 or (isM30 and sigH4 == 0)) and (not boD or not dUp) and (not isM30 or (not sigH1Up and dGap <= -1.0)) ? -1 : 0
     if bDir != 0 and hAtr > 0
         rk = boAtrK * hAtr
         cp = boCap(hC)
