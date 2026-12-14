@@ -932,7 +932,7 @@ def main():
     ap.add_argument("--test-alert", action="store_true", help="chỉ gửi một tin thử tới các kênh báo lệnh rồi thoát")
     a = ap.parse_args()
     if a.test_alert:
-        ok = _send("✅ Nhịp Vàng: tin thử. Bot đã kết nối, bạn sẽ nhận báo lệnh Hệ 2 XAUUSD tại đây.")
+        ok = _send(os.environ.get("TEST_MSG", "").strip() or "✅ Nhịp Vàng: tin thử. Bot đã kết nối, bạn sẽ nhận báo lệnh Hệ 2 XAUUSD tại đây.")
         print("Đã gửi tin thử" if ok else "Chưa gửi được: kiểm tra lại secret")
         sys.exit(0 if ok else 1)
     prev = None

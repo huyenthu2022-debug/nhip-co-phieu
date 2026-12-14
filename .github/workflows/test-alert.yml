@@ -1,6 +1,9 @@
 # Bấm "Run workflow" để gửi một tin thử tới Telegram / ntfy / Discord (kiểm tra secret đã đúng chưa).
 name: Thử báo lệnh
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      msg: { description: "Nội dung tin (để trống: tin thử mặc định)", required: false, default: "" }
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -14,4 +17,5 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC || 'nhipvang-9527e5cd76' }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          TEST_MSG: ${{ inputs.msg }}
         run: python engine/gold.py --test-alert
