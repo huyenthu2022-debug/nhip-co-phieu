@@ -375,6 +375,11 @@ def backtest(m15, side, lvl, kind, risk, start=200):
 # Kiểm định cũ (trước lọc D, sau phí, R tính trung bình 2 lệnh): 2021–2024 (vàng đi ngang) 228 tín hiệu, +37R, hệ số 1,35, sụt 8R;
 # 2024–2026 (vàng tăng mạnh) 178 tín hiệu, +124R, hệ số 2,83, sụt 11R. Bản cũ (PR #9) ở 2021–2024: −81R.
 BO_LOOK, BO_ATR = 20, 2.5
+# Lọc độ dốc H4 cho Hệ 2 (từ 14/12/2026): MUA chỉ khi EMA50 H4 không thấp hơn 6 nến H4 trước (BÁN: không cao hơn),
+# tức xu hướng H4 còn đang đi tới, không phải vừa lật nhãn khi EMA50 còn quay ngược. Kiểm định PAXG M30 2021–2026 cùng Hệ 3
+# (phí 0,35): +362R, hệ số 2,52, sụt 416$, tháng tệ nhất −253$ so với +358R, 2,36, 525$, −297$; 12 tháng gần nhất +109R (2,93)
+# so với +107R (2,69). Các biến thể 3/6/10 nến, ngưỡng −0,1/0/0,05 ATR đều cho sụt 416–465$. Hệ 3 dùng lọc này thì kém hơn nên không dùng.
+BO_SLOPE_N, BO_SLOPE_MIN = 6, 0.0
 BO_MAX_RISK, BO_CAP_REF, BO_HARD_CAP = 25.0, 3600.0, 30.0  # trần SL 25 giá ở vàng 3.600, tối đa tuyệt đối 30 giá
 BO_WAIT = 3                  # lệnh chờ hiệu lực 3 giờ sau khi nến tín hiệu đóng cửa, tính theo giờ (02/12/2026; M5 nhồi 3: +193R, sụt 9,2R so với +174R, 12,2R khi 12 giờ)
 BO_TP1_R, BO_TP_R = 2.5, None  # lệnh 1 chốt 1:2,5; lệnh 2 không chốt cố định, chỉ thoát khi chạm SL đã kéo (từ 02/12/2026, trước là 1:8)
@@ -392,9 +397,10 @@ BO_MAX_POS = 3                # M5 2021–2026: +56R/+118R so với +48R/+100R k
 M30_LOOK, M30_MAX_POS, M30_TRAIL_START, M30_D_MIN = 80, 3, 5.0, 1.0
 BOOKS = {
     "bo": {"tf": pd.Timedelta(hours=1), "tfn": "H1", "look": BO_LOOK, "max_pos": BO_MAX_POS, "trail": BO_TRAIL_START,
-           "pfx": "BO", "tag": "Hệ 2", "h1f": False, "flat_h4": False, "dmin": None, "shift": pd.Timedelta(0)},
+           "pfx": "BO", "tag": "Hệ 2", "h1f": False, "flat_h4": False, "dmin": None, "shift": pd.Timedelta(0), "slope": BO_SLOPE_MIN},
     "m30": {"tf": pd.Timedelta(minutes=30), "tfn": "M30", "look": M30_LOOK, "max_pos": M30_MAX_POS, "trail": M30_TRAIL_START,
-            "pfx": "M3", "tag": "Hệ 3 · M30", "h1f": True, "flat_h4": True, "dmin": M30_D_MIN, "shift": pd.Timedelta(minutes=29)},
+            "pfx": "M3", "tag": "Hệ 3 · M30", "h1f": True, "flat_h4": True, "dmin": M30_D_MIN, "shift": pd.Timedelta(minutes=29),
+            "slope": None},
 }
 
 
@@ -421,7 +427,13 @@ def bo_h1trend(h1, index):
     return closed_on(pd.Series(np.where(h1["ema20"] > h1["ema50"], 1, -1), index=h1.index), pd.Timedelta(hours=1), index).fillna(0).to_numpy()
 
 
-def bo_setups(fr, h4tr_fr, C=None, h1=None):
+def bo_h4slope(h4, index):
+    """Độ dốc EMA50 H4 đã đóng: EMA50 hiện tại trừ EMA50 cách BO_SLOPE_N nến, tính bằng ATR H4, gắn vào index."""
+    s = (h4["ema50"] - h4["ema50"].shift(BO_SLOPE_N)) / h4["atr"]
+    return closed_on(s, pd.Timedelta(hours=4), index).to_numpy()
+
+
+def bo_setups(fr, h4tr_fr, C=None, h1=None, h4=None):
     """fr: nến khung tín hiệu (H1 cho Hệ 2, M30 cho Hệ 3). Trả về (chiều tín hiệu, SL theo ATR chưa cắt trần, trần SL, đỉnh N, đáy N).
     Lọc khung D (từ 02/12/2026): MUA chỉ khi EMA20 D > EMA50 D, BÁN chỉ khi EMA20 D < EMA50 D.
     Hệ 3 thêm: H1 cùng chiều và EMA20 D cách EMA50 D ≥ dmin ATR ngày."""
@@ -441,6 +453,10 @@ def bo_setups(fr, h4tr_fr, C=None, h1=None):
     if C["dmin"] is not None:
         with np.errstate(invalid="ignore"):
             up, dn = up & (dgap >= C["dmin"]), dn & (dgap <= -C["dmin"])
+    if C.get("slope") is not None and h4 is not None:
+        sl = bo_h4slope(h4, idx)
+        with np.errstate(invalid="ignore"):
+            up, dn = up & (sl >= C["slope"]), dn & (sl <= -C["slope"])
     side = np.where(up, 1, np.where(dn, -1, 0))
     return side, BO_ATR * fr["atr"].to_numpy(), bo_cap(fr["close"].to_numpy()), dhi, dlo
 
@@ -558,14 +574,14 @@ def _bo_pend_out(p):
             "id": p["id"]}
 
 
-def bo_build(h1, h4tr_all, now, cancelled=None, C=None, h1_ref=None):
+def bo_build(h1, h4tr_all, now, cancelled=None, C=None, h1_ref=None, h4=None):
     """h1: nến khung tín hiệu của hệ (H1 cho Hệ 2, M30 cho Hệ 3); h1_ref: nến H1 dài (cho xu hướng D, H1)."""
     C = C or BOOKS["bo"]
     H1, H4, tfn, look, maxp = C["tf"], pd.Timedelta(hours=4), C["tfn"], C["look"], C["max_pos"]
     href = h1 if h1_ref is None else h1_ref
     h4tr_h1 = closed_on(h4tr_all, H4, h1.index + C["shift"]).fillna("Đi ngang")
     h4tr_h1.index = h1.index
-    side, risk, cap, dhi, dlo = bo_setups(h1, h4tr_h1, C, href)
+    side, risk, cap, dhi, dlo = bo_setups(h1, h4tr_h1, C, href, h4)
     i_h = last_closed(h1, H1, now)
     side[i_h + 1:] = 0  # nến chưa đóng thì chưa có tín hiệu
     trades, poss, pend, dropped = bo_backtest(h1, side, risk, cap, cancelled=cancelled, i_closed=i_h, C=C)
@@ -598,6 +614,8 @@ def bo_build(h1, h4tr_all, now, cancelled=None, C=None, h1_ref=None):
         elif want and C["dmin"] is not None and not (want * gnow >= C["dmin"]):
             status = (f"H4 {lab}, xu hướng D {'tăng' if want == 1 else 'giảm'} nhưng chưa đủ mạnh (EMA20 cách EMA50 {abs(gnow):.1f} ATR ngày, "
                       f"cần ≥ {C['dmin']:g}): đứng ngoài.")
+        elif want and C.get("slope") is not None and h4 is not None and not (want * bo_h4slope(h4, h1.index + C["shift"])[i_h] >= C["slope"]):
+            status = f"H4 {lab} nhưng EMA50 H4 chưa {'dốc lên' if want == 1 else 'dốc xuống'} (so với {BO_SLOPE_N} nến H4 trước): đứng ngoài."
         elif want and h1now != want:
             status = f"H4 {lab}, D cùng chiều nhưng H1 đang ngược chiều (EMA20/EMA50 H1): chờ H1 cùng chiều."
         elif want == 1:
@@ -734,7 +752,7 @@ def build(h1_raw, m15_raw, meta, cancelled=None):
         status = off + (f"H4 {t4.lower()}: chờ M15 " + " hoặc ".join(parts) + f" rồi đóng cửa quay lại để {'MUA' if up else 'BÁN'} ngay."
                         if parts else f"H4 {t4.lower()}: chưa có {w} nào để chờ quét.")
     s = stats(trades)
-    bo = bo_build(h1, h4tr_all, now, cancelled)
+    bo = bo_build(h1, h4tr_all, now, cancelled, h4=h4)
     m30 = add_ind(m15_raw.resample("30min", origin="epoch").agg(OHLC).dropna())
     b3 = bo_build(m30, h4tr_all, now, cancelled, BOOKS["m30"], h1_ref=h1)
     return {

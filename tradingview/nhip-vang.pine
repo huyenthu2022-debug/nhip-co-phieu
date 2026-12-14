@@ -56,6 +56,12 @@ utcHtf() =>
     var float e50 = na
     var float e200 = na
     var int   t4 = 0
+    var float h4Hi = na
+    var float h4Lo = na
+    var float h4Prev = na
+    var float a4 = na
+    var float sl4 = na
+    var e50s = array.new_float()
     var float dHi = na
     var float dLo = na
     var float dCl = na
@@ -71,6 +77,18 @@ utcHtf() =>
         e50 := na(e50) ? c4 : e50 + (c4 - e50) * 2.0 / 51.0
         e200 := na(e200) ? c4 : e200 + (c4 - e200) * 2.0 / 201.0
         t4 := c4 > e50 and e50 > e200 ? 1 : c4 < e50 and e50 < e200 ? -1 : 0
+        tr4 = na(h4Prev) ? h4Hi - h4Lo : math.max(h4Hi - h4Lo, math.abs(h4Hi - h4Prev), math.abs(h4Lo - h4Prev))
+        a4 := na(a4) ? tr4 : a4 + (tr4 - a4) / 14.0
+        array.push(e50s, e50)
+        if array.size(e50s) > 7
+            array.shift(e50s)
+        sl4 := array.size(e50s) == 7 and a4 > 0 ? (e50 - array.get(e50s, 0)) / a4 : na
+        h4Prev := c4
+        h4Hi := high
+        h4Lo := low
+    else
+        h4Hi := na(h4Hi) ? high : math.max(h4Hi, high)
+        h4Lo := na(h4Lo) ? low : math.min(h4Lo, low)
     if bar_index > 0 and kD != kD[1]
         tr = na(dPrev) ? dHi - dLo : math.max(dHi - dLo, math.abs(dHi - dPrev), math.abs(dLo - dPrev))
         dAtr := na(dAtr) ? tr : dAtr + (tr - dAtr) / 14.0
@@ -86,9 +104,9 @@ utcHtf() =>
         dLo := na(dLo) ? low : math.min(dLo, low)
     dCl := close
     c4 := close
-    [t4, dTr, dG]
+    [t4, dTr, dG, sl4]
 
-[h4, dTrU, dGapU] = request.security(syminfo.tickerid, "60", utcHtf(), lookahead = barmerge.lookahead_on)
+[h4, dTrU, dGapU, h4SlopeU] = request.security(syminfo.tickerid, "60", utcHtf(), lookahead = barmerge.lookahead_on)
 h1 = request.security(syminfo.tickerid, "60", zone1(), lookahead = barmerge.lookahead_on)
 
 // ---------- M15: quét thanh khoản ----------
@@ -402,6 +420,9 @@ sigH4  = h4[1]
 dUp    = dTrU[1] == 1
 dGap   = dGapU[1]
 sigH1Up = h1Up[1]
+// Hệ 2 (từ 14/12/2026): MUA chỉ khi EMA50 H4 không thấp hơn 6 nến H4 trước, BÁN chỉ khi không cao hơn (như bot Python)
+boSlope = input.bool(true, "Hệ 2: lọc độ dốc EMA50 H4 (6 nến)")
+sigSlope = h4SlopeU[1]
 boCap(float px) => math.min(boMaxSl * px / 3600, boHard)
 
 // Tối đa 3 tín hiệu Hệ 2 cùng lúc: tín hiệu mới chỉ vào khi mọi tín hiệu đang giữ đã dời SL về giá vào (rủi ro mở ≤ 1R)
@@ -572,7 +593,7 @@ if array.size(bps) > 0
 // 3) Tín hiệu mới khi nến H1 vừa đóng
 if useBo and newH1 and not na(hHi) and pD == 0 and array.size(bps) < boMaxPos and boAllBe()
     // Hệ 3: H4 đi ngang vẫn vào nếu D đủ mạnh và H1 cùng chiều (từ 03/12/2026)
-    bDir = hC > hHi and (sigH4 == 1 or (isM30 and sigH4 == 0)) and (not boD or dUp) and (not isM30 or (sigH1Up and dGap >= 1.0)) ? 1 : hC < hLo and (sigH4 == -1 or (isM30 and sigH4 == 0)) and (not boD or not dUp) and (not isM30 or (not sigH1Up and dGap <= -1.0)) ? -1 : 0
+    bDir = hC > hHi and (sigH4 == 1 or (isM30 and sigH4 == 0)) and (not boD or dUp) and (not isM30 or (sigH1Up and dGap >= 1.0)) and (isM30 or not boSlope or sigSlope >= 0) ? 1 : hC < hLo and (sigH4 == -1 or (isM30 and sigH4 == 0)) and (not boD or not dUp) and (not isM30 or (not sigH1Up and dGap <= -1.0)) and (isM30 or not boSlope or sigSlope <= 0) ? -1 : 0
     if bDir != 0 and hAtr > 0
         rk = boAtrK * hAtr
         cp = boCap(hC)
